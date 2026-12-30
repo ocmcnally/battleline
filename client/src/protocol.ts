@@ -56,7 +56,7 @@ export interface View {
 
 export interface GameEvent {
   by: Side;
-  kind: Action["kind"] | "resign" | "timeout";
+  kind: Action["kind"] | "resign" | "timeout" | "abandon";
   card?: CardId;
   target?: CardId;
   flag?: number;
@@ -76,7 +76,28 @@ export interface Terms {
 
 export interface Rating {
   rating: number;
+  /** Too few games to mean much. */
   provisional: boolean;
+  /** Set for bots: the true value should lie within this distance 19 times out of 20. */
+  margin?: number;
+}
+
+/** A rating against the computer. */
+export interface ComputerRating extends Rating {
+  games: number;
+}
+
+export interface ComputerRatings {
+  me: ComputerRating | null;
+  /** By level. A bot nobody has measured yet has none. */
+  bots: Record<string, ComputerRating | null>;
+}
+
+export interface Ranked extends Rating {
+  name: string;
+  games: number;
+  bot?: boolean;
+  me?: boolean;
 }
 
 interface RoomBase {
@@ -100,7 +121,9 @@ export interface ActiveRoom extends RoomBase {
   events: GameEvent[];
   points: Record<Side, number>;
   rematch: Record<Side, boolean>;
-  ratings: Record<Side, { before: Rating; after: Rating }> | null;
+  ratings: Record<Side, Rating | null>;
+  /** After a rated game. Bots have no change of their own. */
+  rating_changes: Record<Side, { before: Rating; after: Rating } | null> | null;
   clock: Record<Side, number> | null;
 }
 

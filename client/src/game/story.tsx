@@ -79,6 +79,9 @@ export function describeTurn(turn: GameEvent[]): ReactNode {
       case "timeout":
         parts.push("ran out of time");
         break;
+      case "abandon":
+        parts.push("left the game for a day");
+        break;
     }
   }
   return join(parts);

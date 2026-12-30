@@ -4,10 +4,11 @@ import { FIGURES } from "../game/figures";
 import { Pennant } from "../game/Table";
 import { describeClock } from "../game/terms";
 import { useApi } from "../lib/api";
+import { showRating } from "../lib/rating";
 import { go } from "../lib/route";
 import { useSession } from "../lib/session";
 import { supabase } from "../lib/supabase";
-import type { OpenTable } from "../protocol";
+import type { ComputerRatings, OpenTable } from "../protocol";
 
 const BOTS = [
   { level: "recruit", figure: 1, color: "green", name: "Recruit", text: "Plays by simple rules of thumb" },
@@ -28,6 +29,7 @@ export function Home() {
   const api = useApi();
   const session = useSession();
   const [tables, setTables] = useState<OpenTable[] | null>(null);
+  const [ratings, setRatings] = useState<ComputerRatings | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,6 +49,10 @@ export function Home() {
     return () => clearInterval(timer);
   }, [api]);
 
+  useEffect(() => {
+    api<ComputerRatings>("GET", "/api/ratings").then(setRatings, () => setRatings(null));
+  }, [api]);
+
   async function enter(method: string, path: string, body?: object) {
     setBusy(true);
     try {
@@ -63,8 +69,8 @@ export function Home() {
         <div className="wide top">
           <nav>
             <a className="text-button" href="#/rules">Rules</a>
-            {supabase && <a className="text-button" href="#/ranking">Ranking</a>}
-            {session.signedIn && <a className="text-button" href="#/profile">{session.name}</a>}
+            <a className="text-button" href="#/ranking">Ranking</a>
+            <a className="text-button" href="#/profile">{session.signedIn ? session.name : "Profile"}</a>
             {supabase && !session.signedIn && (
               <button type="button" className="text-button" onClick={() => void session.signIn()}>
                 Sign in with Google
@@ -102,7 +108,10 @@ export function Home() {
 
       <div className="columns">
         <section>
-          <h2>Play the computer</h2>
+          <div className="heading">
+            <h2>Play the computer</h2>
+            {ratings?.me && <p>Your rating: <b>{showRating(ratings.me)}</b></p>}
+          </div>
           <div className="choices">
             {BOTS.map((bot) => (
               <button
@@ -113,6 +122,7 @@ export function Home() {
                 onClick={() => void enter("POST", "/api/bot-games", { level: bot.level, advanced })}
               >
                 <strong>{bot.name}</strong>
+                {ratings?.bots[bot.level] && <b className="rating">{showRating(ratings.bots[bot.level]!)}</b>}
                 <span>{bot.text}</span>
                 <svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">{FIGURES[bot.figure]}</svg>
               </button>
@@ -188,7 +198,7 @@ export function Home() {
                 <li key={t.room}>
                   <span>
                     <strong>{t.creator}</strong>
-                    {t.rating && <> {t.rating.rating}{t.rating.provisional && "?"}</>}
+                    {t.rating && <> {showRating(t.rating)}</>}
                     <small>
                       {describeClock(t)}{t.rated && ", rated"}{t.advanced && ", Advanced Rule"}
                     </small>
