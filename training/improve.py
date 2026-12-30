@@ -98,6 +98,7 @@ def main():
     parser.add_argument("--lam", type=float, default=0.96)
     parser.add_argument("--candidates", type=int, default=4)
     parser.add_argument("--worlds", type=int, default=16)
+    parser.add_argument("--depth", type=int, default=2, help="decisions played out per world")
     parser.add_argument("--tau", type=float, default=0.1)
     parser.add_argument("--keep-random", type=float, default=0.05)
     parser.add_argument("--threads", type=int, default=4)
@@ -119,7 +120,7 @@ def main():
     first.load_state_dict(saved["actor"])
     optimizer = torch.optim.Adam([*actor.parameters(), *critic.parameters()], lr=args.lr, eps=1e-5)
     # No lower limit on probability here: rare moves must be tried to be learned.
-    settings = Settings(args.candidates, args.worlds, 0, args.tau, 0.0)
+    settings = Settings(args.candidates, args.worlds, args.depth, args.tau, 0.0)
     searcher = Searcher(play_actor, play_critic, settings, args.seed)
 
     env = VectorEnv(args.games, args.seed)

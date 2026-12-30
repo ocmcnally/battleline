@@ -10,8 +10,10 @@ import numpy as np
 from ..engine import A_CLAIM, OVER
 from .heuristic import HeuristicPolicy
 from .net import Observation, PolicyNet
+from .search import Search, ValueNet
 
 WEIGHTS = Path(__file__).with_name("policy.npz")
+VALUE_WEIGHTS = Path(__file__).with_name("value.npz")
 
 # Temperature 0 always plays the favourite move; higher values wander more.
 LEVELS = {
@@ -26,9 +28,17 @@ def _policy(kind: str):
     return PolicyNet.load(WEIGHTS) if kind == "network" else HeuristicPolicy()
 
 
+@functools.cache
+def _value():
+    return ValueNet.load(VALUE_WEIGHTS) if VALUE_WEIGHTS.exists() else None
+
+
 class Bot:
     def __init__(self, level: str = "general", seed: int | None = None):
         kind, self.temperature = LEVELS[level]
+        # The strongest level also looks ahead. Without the value weights it plays unaided.
+        searches = kind == "network" and self.temperature == 0 and _value() is not None
+        self.search = Search(_value(), seed=seed) if searches else None
         self.policy = _policy(kind)
         self.observation = Observation()
         self.rng = np.random.default_rng(seed)
@@ -45,6 +55,8 @@ class Bot:
             return legal[0]
         o = self.observation.update(game.state)
         logits = self.policy.logits(o.globals, o.flags, o.act, o.act_flag, o.act_card)
+        if self.search:
+            return int(o.ids[self.search.choose(game.state, o.ids, logits)])
         if self.temperature > 0:
             logits = logits / self.temperature + self.rng.gumbel(size=len(logits))
         return int(o.ids[int(np.argmax(logits))])
