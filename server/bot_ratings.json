@@ -15,6 +15,16 @@
       "rating": 1805,
       "error": 13.5,
       "games": 6000
+    },
+    "general-41ba20e2": {
+      "rating": 1872,
+      "error": 19.4,
+      "games": 1000
+    },
+    "general-2848e264": {
+      "rating": 1825,
+      "error": 26.4,
+      "games": 400
     }
   }
 }
