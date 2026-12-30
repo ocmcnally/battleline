@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { CardId } from "../protocol";
+import { FIGURES, TACTICS_FIGURES } from "./figures";
 
 export const COLORS = ["red", "orange", "yellow", "green", "blue", "purple"] as const;
 export type Color = (typeof COLORS)[number];
@@ -118,13 +119,27 @@ export function sortHand(hand: CardId[], by: "color" | "value"): CardId[] {
   return [...hand].sort((a, b) => key(a) - key(b));
 }
 
+function Emblem({ color }: { color: Color }) {
+  return (
+    <svg className="emblem" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={EMBLEMS[color]} fill="currentColor" fillRule="evenodd" />
+    </svg>
+  );
+}
+
+function Figure({ children }: { children: ReactNode }) {
+  return <svg className="figure" viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">{children}</svg>;
+}
+
 export function CardFace({ card }: { card: CardId }) {
   const troop = parseTroop(card);
   if (!troop) {
     const tactic = TACTICS[card];
+    const figure = TACTICS_FIGURES[card];
     return (
-      <span className="face tactic">
+      <span className={`face tactic ${figure ? "" : "order"}`}>
         <span className="value">{tactic.mark}</span>
+        {figure && <Figure>{figure}</Figure>}
         <span className="card-name">{tactic.name}</span>
       </span>
     );
@@ -132,10 +147,22 @@ export function CardFace({ card }: { card: CardId }) {
   return (
     <span className={`face troop ${troop.color}`}>
       <span className="value">{troop.value}</span>
-      <svg className="emblem" viewBox="0 0 24 24" aria-hidden="true">
-        <path d={EMBLEMS[troop.color]} fill="currentColor" fillRule="evenodd" />
-      </svg>
+      <Emblem color={troop.color} />
+      <Figure>{FIGURES[troop.value]}</Figure>
       <span className="card-name">{TROOP_NAMES[troop.value - 1]}</span>
+    </span>
+  );
+}
+
+/** A card mentioned in a sentence. */
+export function CardToken({ card }: { card: CardId }) {
+  const troop = parseTroop(card);
+  if (!troop) return <b>{cardName(card)}</b>;
+  return (
+    <span className={`token troop ${troop.color}`}>
+      <span className="sr-only">{cardName(card)}</span>
+      <span aria-hidden="true">{troop.value}</span>
+      <Emblem color={troop.color} />
     </span>
   );
 }
@@ -144,23 +171,27 @@ interface CardProps {
   card: CardId;
   onClick?: () => void;
   selected?: boolean;
-  glow?: boolean;
+  /** Can be aimed at with the selected Tactics card. */
+  target?: boolean;
   fresh?: boolean;
   dim?: boolean;
+  /** Drawn on your own latest turn. */
+  drawn?: boolean;
   onDragStart?: () => void;
   onDragEnd?: () => void;
 }
 
 /** A card on the table or in the hand. It is a button only when it can be used. */
 export function Card({
-  card, onClick, selected, glow, fresh, dim, onDragStart, onDragEnd,
+  card, onClick, selected, target, fresh, dim, drawn, onDragStart, onDragEnd,
 }: CardProps) {
   const className = [
-    "card", selected && "selected", glow && "glow", fresh && "fresh", dim && "dim",
+    "card", selected && "selected", target && "target", fresh && "fresh", dim && "dim", drawn && "drawn",
   ].filter(Boolean).join(" ");
+  const label = `${cardHint(card)}${fresh ? ". Just played" : ""}${drawn ? ". Just drawn" : ""}`;
   if (!onClick) {
     return (
-      <span className={className} title={cardHint(card)} role="img" aria-label={cardHint(card)}>
+      <span className={className} title={cardHint(card)} role="img" aria-label={label}>
         <CardFace card={card} />
       </span>
     );
@@ -170,7 +201,7 @@ export function Card({
       type="button"
       className={className}
       title={cardHint(card)}
-      aria-label={cardHint(card)}
+      aria-label={label}
       aria-pressed={selected}
       onClick={(e) => {
         e.stopPropagation();

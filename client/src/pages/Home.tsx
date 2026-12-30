@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { CardFace } from "../game/cards";
+import { FIGURES } from "../game/figures";
+import { Pennant } from "../game/Table";
 import { describeClock } from "../game/terms";
 import { useApi } from "../lib/api";
 import { go } from "../lib/route";
@@ -8,12 +10,19 @@ import { supabase } from "../lib/supabase";
 import type { OpenTable } from "../protocol";
 
 const BOTS = [
-  { level: "recruit", name: "Recruit", text: "Plays by simple rules of thumb" },
-  { level: "veteran", name: "Veteran", text: "Trained by self-play, but takes risks" },
-  { level: "general", name: "General", text: "Always plays its best move" },
+  { level: "recruit", figure: 1, color: "green", name: "Recruit", text: "Plays by simple rules of thumb" },
+  { level: "veteran", figure: 5, color: "blue", name: "Veteran", text: "Trained by self-play, but takes risks" },
+  { level: "general", figure: 10, color: "red", name: "General", text: "Always plays its best move" },
 ];
 const MINUTES = [null, 3, 5, 10, 15];
-const HERO = ["blue-8", "blue-9", "blue-10"];
+/** Cards standing at the last five Flags of the picture, rear card first. */
+const HERO = [
+  ["purple-6"],
+  ["yellow-8", "orange-8"],
+  ["red-10", "red-9", "red-8"],
+  [],
+  ["blue-3", "green-4"],
+];
 
 export function Home() {
   const api = useApi();
@@ -50,26 +59,36 @@ export function Home() {
 
   return (
     <main className="home">
-      <section className="masthead">
-        <div className="hero-cards" aria-hidden="true">
-          {HERO.map((card) => <span key={card} className="card"><CardFace card={card} /></span>)}
+      <header className="masthead">
+        <div className="wide top">
+          <p>Reiner Knizia's card game for two</p>
+          <nav>
+            <a className="text-button" href="#/rules">Rules</a>
+            {supabase && <a className="text-button" href="#/ranking">Ranking</a>}
+            {session.signedIn && <a className="text-button" href="#/profile">{session.name}</a>}
+            {supabase && !session.signedIn && (
+              <button type="button" className="text-button" onClick={() => void session.signIn()}>
+                Sign in with Google
+              </button>
+            )}
+          </nav>
         </div>
-        <div>
+        <div className="wide field-of-nine">
           <h1>Battle Line</h1>
-          <p>Reiner Knizia's card game of nine Flags, for two.</p>
+          {HERO.map((cards, i) => (
+            <div key={i} className="stack" style={{ gridColumn: i + 5 }} aria-hidden="true">
+              {cards.map((card) => <span key={card} className="card"><CardFace card={card} /></span>)}
+            </div>
+          ))}
         </div>
-        <nav>
-          <a className="text-button" href="#/rules">Rules</a>
-          {supabase && <a className="text-button" href="#/ranking">Ranking</a>}
-          {session.signedIn && <a className="text-button" href="#/profile">{session.name}</a>}
-          {supabase && !session.signedIn && (
-            <button type="button" className="text-button" onClick={() => void session.signIn()}>
-              Sign in with Google
-            </button>
-          )}
-        </nav>
-      </section>
+        <div className="band">
+          <div className="wide field-of-nine" aria-hidden="true">
+            {Array.from({ length: 9 }, (_, i) => <Pennant key={i} number={i + 1} />)}
+          </div>
+        </div>
+      </header>
 
+      <div className="wide">
       {error && <p className="banner error" role="alert">{error}</p>}
       {session.profile && !session.profile.nameChosen && (
         <p className="banner">
@@ -90,15 +109,23 @@ export function Home() {
               <button
                 key={bot.level}
                 type="button"
-                className="choice"
+                className={`choice ${bot.color}`}
                 disabled={busy}
                 onClick={() => void enter("POST", "/api/bot-games", { level: bot.level, advanced })}
               >
                 <strong>{bot.name}</strong>
                 <span>{bot.text}</span>
+                <svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">{FIGURES[bot.figure]}</svg>
               </button>
             ))}
           </div>
+          <label className="check advanced">
+            <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
+            <span>
+              Use the Advanced Rule in games I start
+              <small>Flags can only be claimed at the start of a turn, so there is time to answer with Tactics.</small>
+            </span>
+          </label>
         </section>
 
         <section>
@@ -184,13 +211,7 @@ export function Home() {
         </section>
       </div>
 
-      <label className="check advanced">
-        <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
-        <span>
-          Use the Advanced Rule in games I start
-          <small>Flags can only be claimed at the start of a turn, so there is time to answer with Tactics.</small>
-        </span>
-      </label>
+      </div>
     </main>
   );
 }

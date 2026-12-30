@@ -3,6 +3,7 @@
   --ink-soft: #4b5c64;
   --north: #b3c0c4;
   --south: #dde3e1;
+  --act-now: #f8d21c; /* something on the line you can do this moment */
   --paper: #f6f8f7;
   --line: #9fadb1;
   --act: #0b6bcb;
@@ -35,7 +36,10 @@ h1 { font-stretch: 78%; font-weight: 800; font-size: 2.5rem; line-height: 1.05; 
 h2 { font-stretch: 84%; font-weight: 750; font-size: 1.4rem; line-height: 1.2; }
 h3 { font-weight: 650; font-size: 1rem; }
 
-:focus-visible { outline: 3px solid var(--act); outline-offset: 2px; }
+/* Blue inside white, so that it shows on the dark band and on every card color. */
+:focus-visible { outline: 3px solid var(--act); outline-offset: 1px; box-shadow: 0 0 0 7px #fff; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .button {
   display: inline-block;

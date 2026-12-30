@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Card, sortHand } from "../game/cards";
-import { describeEvent } from "../game/History";
+import { describeTurn, marksOf } from "../game/story";
 import { Table } from "../game/Table";
 import { useApi } from "../lib/api";
 import type { CardId, Replay } from "../protocol";
@@ -32,7 +32,7 @@ export function ReplayPage({ roomId }: { roomId: string }) {
   if (!replay) return <main className="notice"><p>Loading the replay…</p></main>;
   const view = replay.frames[at];
   const event = at > 0 ? replay.events[at - 1] : null;
-  const fresh = new Set(event?.card && event.flag !== undefined ? [`${event.flag}:${event.card}`] : []);
+  const marks = marksOf(event ? [event] : []);
   return (
     <main className="game replay">
       <header className="player opp">
@@ -40,12 +40,12 @@ export function ReplayPage({ roomId }: { roomId: string }) {
         <MiniHand cards={view.opp_cards ?? []} />
         <nav><a className="text-button" href={`#/game/${roomId}`}>Back to the game</a></nav>
       </header>
-      <Table view={view} fresh={fresh} />
+      <Table view={view} marks={marks} />
       <footer className="player me">
-        <div className="status">
-          <div className="who"><strong>{replay.names.me}</strong></div>
-          <p className="prompt">{event ? describeEvent(event, replay.names) : "The deal"}</p>
-        </div>
+        <div className="who"><strong>{replay.names.me}</strong></div>
+        <p className="prompt" role="status">
+          {event ? <>{replay.names[event.by]} {describeTurn([event])}.</> : "The deal."}
+        </p>
         <MiniHand cards={view.hand} />
         <div className="scrubber">
           <button type="button" className="button quiet" onClick={() => step(-1)} disabled={at === 0}>Back</button>
