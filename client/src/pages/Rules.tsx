@@ -47,7 +47,7 @@ export function Rules() {
         they might add could beat you, judging only by cards that are face up on the table. Your own
         hand doesn't count as proof, and unplayed Tactics cards can't stop a claim.
       </p>
-      <p>Claiming is up to you: click a glowing Flag before you draw. A claimed Flag is settled for good.</p>
+      <p>Claiming is up to you: choose a yellow Flag before you draw. A claimed Flag is settled for good.</p>
       <p>
         <b>Advanced Rule:</b> Flags can only be claimed at the start of your turn, which gives your
         opponent one turn to respond.
@@ -69,6 +69,12 @@ export function Rules() {
 
       <h2>Passing</h2>
       <p>You can pass only when you have no Troop card you are able to play.</p>
+
+      <h2>Without a mouse</h2>
+      <p>
+        Arrow keys move between your hand, the Flags and the decks. Enter chooses, and Escape puts a
+        card back.
+      </p>
 
       <h2>Playing a match</h2>
       <p>The winner scores five points and the loser one for each Flag claimed. The winner starts the next game.</p>

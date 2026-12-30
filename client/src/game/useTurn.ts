@@ -19,11 +19,12 @@ export function useTurn(view: View, act: (id: number) => void) {
   const [selected, setSelected] = useState<CardId | null>(null);
   const [target, setTarget] = useState<Action | null>(null);
 
+  const over = view.phase === "over";
   const legalKey = view.legal.map((a) => a.id).join();
   useEffect(() => {
     setSelected(null);
     setTarget(null);
-  }, [legalKey]);
+  }, [legalKey, over]);
 
   return useMemo(() => {
     const { legal, phase } = view;
@@ -59,6 +60,8 @@ export function useTurn(view: View, act: (id: number) => void) {
 
     return {
       selected,
+      /** The card that would go down on a Flag: the one lifted off the table, or the selected one. */
+      placing: view.held ?? selected,
       target,
       canUse,
       flags,
@@ -97,7 +100,7 @@ export function useTurn(view: View, act: (id: number) => void) {
         out.push({ label: `${verb} ${cardName(target.target!)}`, run: () => act(target.id) });
       }
       for (const a of only("discard")) {
-        out.push({ label: `Discard ${cardName(a.card!)}`, run: () => act(a.id), quiet: true });
+        out.push({ label: "Discard it", run: () => act(a.id), quiet: true });
       }
       for (const a of only("pass")) out.push({ label: "Pass", run: () => act(a.id), quiet: true });
       for (const a of only("end")) out.push({ label: "End turn", run: () => act(a.id) });
@@ -105,13 +108,14 @@ export function useTurn(view: View, act: (id: number) => void) {
     }
 
     function prompt(): string {
-      if (view.turn !== "me") return "";
+      // Tactics cards can be read at any time, not just played.
+      if (view.turn !== "me") return selected && !parseTroop(selected) ? explain(selected) : "";
       const held = view.held && cardName(view.held);
       switch (phase) {
         case "redeploy_to":
           return `Choose a Flag for ${held}, or discard it.`;
         case "traitor_to":
-          return `Choose where ${held} will fight for you.`;
+          return `Choose a Flag for ${held}. It fights for you now.`;
         case "scout_draw":
           return `Draw from either deck. ${view.scout_left} to go.`;
         case "scout_return":
@@ -119,19 +123,26 @@ export function useTurn(view: View, act: (id: number) => void) {
             view.scout_left === 2 ? "their decks" : "its deck"
           }.`;
         case "draw":
-          if (decks.size === 0) return "Claim a Flag, or end your turn.";
-          return claims.size ? "Claim a Flag, or draw to end your turn." : "Draw a card.";
+          if (decks.size === 0) return `Claim ${claimList()}, or end your turn.`;
+          return claims.size
+            ? `Claim ${claimList()} if you want to, then draw a card.`
+            : "Draw a card to end your turn.";
       }
       if (!selected) {
-        if (claims.size) return "You can claim a Flag. Then play a card.";
-        return legal.some((a) => a.kind === "pass")
-          ? "You have no Troop card you can play."
-          : "Play a card.";
+        const passing = legal.some((a) => a.kind === "pass");
+        const play = passing ? "pass, as you have no Troop card you can play" : "play a card";
+        return claims.size ? `Your turn. Claim ${claimList()}, or ${play}.` : `Your turn. ${play[0].toUpperCase()}${play.slice(1)}.`;
       }
       if (!canUse.has(selected)) return whyNot(selected);
-      if (selected === "scout") return TACTICS.scout.text;
-      if (isGuile(selected)) return target ? "" : TACTICS[selected].text;
-      return parseTroop(selected) ? "Choose a Flag." : TACTICS[selected].text;
+      if (selected === "scout") return explain(selected);
+      if (isGuile(selected)) return target ? "" : explain(selected);
+      return parseTroop(selected) ? `Choose a Flag for ${cardName(selected)}.` : explain(selected);
+    }
+
+    function claimList(): string {
+      const flags = [...claims.keys()].map((f) => f + 1);
+      if (flags.length === 1) return `Flag ${flags[0]}`;
+      return `Flag ${flags.slice(0, -1).join(", ")} or ${flags.at(-1)}`;
     }
 
     function whyNot(card: CardId): string {
@@ -147,5 +158,7 @@ export function useTurn(view: View, act: (id: number) => void) {
     }
   }, [view, act, selected, target]);
 }
+
+const explain = (card: CardId) => `${TACTICS[card].name}: ${TACTICS[card].text}`;
 
 export type Turn = ReturnType<typeof useTurn>;
