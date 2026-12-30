@@ -1,5 +1,7 @@
 """Helpers for setting up exact positions."""
 
+import asyncio
+
 import numpy as np
 import pytest
 
@@ -89,3 +91,14 @@ def table():
 @pytest.fixture
 def advanced_table():
     return Table(advanced=True)
+
+
+@pytest.fixture(autouse=True)
+def own_ratings(tmp_path, monkeypatch):
+    """Tests must never touch the ratings of whoever runs them."""
+    try:
+        from server import computer, config
+    except ImportError:  # the server's packages aren't installed
+        return
+    monkeypatch.setattr(config, "DATA_FILE", tmp_path / "ratings.sqlite3")
+    monkeypatch.setattr(computer, "_settling", asyncio.Lock())  # each test runs its own loop
