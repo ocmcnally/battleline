@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import httpx
@@ -13,6 +14,7 @@ log = logging.getLogger(__name__)
 
 CATEGORIES = ("bullet", "blitz", "rapid")
 PROVISIONAL_GAMES = 10
+RETRY_DELAYS = (0.5, 2.0)  # seconds; after these a failed request counts as failed
 DEFAULTS = {"rating": 1500, "rd": 350, "volatility": 0.06, "games_played": 0}
 
 
@@ -54,6 +56,30 @@ async def _write(client: httpx.AsyncClient, user_id: str, category: str, row: di
     reply.raise_for_status()
 
 
+async def _retry(request, *args):
+    for delay in RETRY_DELAYS:
+        try:
+            return await request(*args)
+        except httpx.HTTPError as error:
+            log.warning("ratings request failed, trying again: %s", error)
+            await asyncio.sleep(delay)
+    return await request(*args)
+
+
+async def _write_all(client: httpx.AsyncClient, ids: list[str], category: str, old, new) -> None:
+    """Write every row, or put back the old ones. The rows are absolute, so repeating is safe."""
+    try:
+        for user_id, row in zip(ids, new, strict=True):
+            await _retry(_write, client, user_id, category, row)
+    except httpx.HTTPError:
+        for user_id, row in zip(ids, old, strict=True):
+            try:
+                await _retry(_write, client, user_id, category, row)
+            except httpx.HTTPError as error:
+                log.error("could not restore %s ratings of %s: %s", category, user_id, error)
+        raise
+
+
 def _shown(row: dict) -> dict:
     return {
         "rating": round(row["rating"]),
@@ -72,13 +98,16 @@ async def lookup(user_id: str, category: str | None) -> dict | None:
         return None
 
 
+_settling = asyncio.Lock()  # each update reads, computes and writes; two must not interleave
+
+
 async def settle(ids: list[str], winner: int | None, category: str) -> list[dict] | None:
     """Update both players after a rated game. Returns before/after per seat, or None on failure."""
     if not config.ACCOUNTS_ENABLED:
         return None
     try:
-        async with _client() as client:
-            old = [await _read(client, user_id, category) for user_id in ids]
+        async with _settling, _client() as client:
+            old = [await _retry(_read, client, user_id, category) for user_id in ids]
             new = []
             for seat, me in enumerate(old):
                 them = old[1 - seat]
@@ -94,8 +123,7 @@ async def settle(ids: list[str], winner: int | None, category: str) -> list[dict
                         "games_played": me["games_played"] + 1,
                     }
                 )
-            for user_id, row in zip(ids, new, strict=True):
-                await _write(client, user_id, category, row)
+            await _write_all(client, ids, category, old, new)
     except (httpx.HTTPError, LookupError) as error:
         log.error("could not settle ratings: %s", error)
         return None
