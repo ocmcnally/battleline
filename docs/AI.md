@@ -48,7 +48,13 @@ compiles everything ahead of time, so that no player has to wait for it.
 
 `policy.npz` and `value.npz` should come from the same training run: `training.train` writes both.
 
-RESULTS
+Measured over pairs of games on the same deal with the seats swapped, against the network from the
+first training run (iteration 441) playing its first choice:
+
+| Player | Games | Score |
+| --- | --- | --- |
+| General, with numba | 1,000 | 62.0% ± 1.4 |
+| General, without numba | 3,000 | 54.3% ± 0.8 |
 
 ## Opponents
 
