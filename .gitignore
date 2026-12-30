@@ -1,11 +1,24 @@
-# Environment files — never commit credentials
-client/.env.local
+# Secrets
 .env
-.env.local
+.env.*
+!.env.example
+
+# Python
 __pycache__/
 *.pyc
 .venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Client
 node_modules/
 client/dist/
-saved_games/
-training/checkpoints/
+*.tsbuildinfo
+
+# Training output
+runs/
+
+.DS_Store
+.context/
+.claude/settings.local.json
