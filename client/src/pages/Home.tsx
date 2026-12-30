@@ -122,7 +122,9 @@ export function Home() {
                 onClick={() => void enter("POST", "/api/bot-games", { level: bot.level, advanced })}
               >
                 <strong>{bot.name}</strong>
-                {ratings?.bots[bot.level] && <b className="rating">{showRating(ratings.bots[bot.level]!)}</b>}
+                {ratings && bot.level in ratings.bots && (
+                  <b className="rating">{showRating(ratings.bots[bot.level])}</b>
+                )}
                 <span>{bot.text}</span>
                 <svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">{FIGURES[bot.figure]}</svg>
               </button>
