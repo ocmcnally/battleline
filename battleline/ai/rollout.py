@@ -27,7 +27,7 @@ def pack(weights: dict[str, np.ndarray]) -> tuple:
 
 
 @njit(cache=True, fastmath=True)
-def _sparse_dot(x, w):
+def sparse_dot(x, w):
     """``x @ w``, skipping zeros: features are mostly one-hot and ReLU silences many units."""
     n, m = w.shape
     y = np.zeros((x.shape[0], m), np.float32)
@@ -54,12 +54,12 @@ def _sparse_dot(x, w):
     return y
 
 
-_dot = _sparse_dot if JIT else np.dot
+dot = sparse_dot if JIT else np.dot
 
 
 @njit(cache=True, fastmath=True)
 def _layer(x, w, b):
-    y = _dot(x, w)
+    y = dot(x, w)
     for i in range(y.shape[0]):
         for j in range(y.shape[1]):
             y[i, j] = max(y[i, j] + b[j], np.float32(0.0))
@@ -77,12 +77,12 @@ def logits(net, g, flags, act, act_flag, act_card):
             ctx[0, f * nf + j] = flag[f, j]
     for j in range(len(g)):
         ctx[0, e.N_FLAGS * nf + j] = g[j]
-    ctx = _dot(_layer(_layer(ctx, c1, c1b), c2, c2b), ac)
+    ctx = dot(_layer(_layer(ctx, c1, c1b), c2, c2b), ac)
 
     # What a Flag contributes is the same for every action there, so work it out once per Flag;
     # further down, once per card and once for the whole list.
-    at_flag = _dot(flag, a1[na:])
-    x = _dot(act, a1[:na])
+    at_flag = dot(flag, a1[na:])
+    x = dot(act, a1[:na])
     d = x.shape[1]
     for i in range(n):
         f = act_flag[i]
@@ -95,7 +95,7 @@ def logits(net, g, flags, act, act_flag, act_card):
             x[i, j] = max(x[i, j], np.float32(0.0))
     x = _layer(x, a2, a2b)
 
-    focus = _dot(x, fo)
+    focus = dot(x, fo)
     slot = np.full(N_CARDS + 1, -1, np.int64)
     pooled = np.zeros((N_CARDS + 2, d), np.float32)  # row 0 pools every action
     total = np.zeros(N_CARDS + 2, np.float32)
@@ -117,14 +117,14 @@ def logits(net, g, flags, act, act_flag, act_card):
     for k in range(used):
         for j in range(d):
             pooled[k, j] /= total[k]
-    whole = _dot(pooled[:1], o1[2 * d :])
-    by_card = _dot(pooled[:used], o1[d : 2 * d])
-    y = _dot(x, o1[:d])
+    whole = dot(pooled[:1], o1[2 * d :])
+    by_card = dot(pooled[:used], o1[d : 2 * d])
+    y = dot(x, o1[:d])
     for i in range(n):
         k = slot[act_card[i]]
         for j in range(y.shape[1]):
             y[i, j] = max(y[i, j] + by_card[k, j] + whole[0, j] + o1b[j], np.float32(0.0))
-    return _dot(y, o2)[:, 0] + o2b[0]
+    return dot(y, o2)[:, 0] + o2b[0]
 
 
 @njit(cache=True)

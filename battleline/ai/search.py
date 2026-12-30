@@ -17,7 +17,7 @@ from .._jit import JIT, njit
 from ..cards import N_CARDS, N_TROOPS, NO_CARD
 from . import features as ft
 from .net import PolicyNet, _relu
-from .rollout import pack, play_one, workspace
+from .rollout import dot, pack, play_one, workspace
 
 UNDECIDED = 2.0
 
@@ -86,7 +86,8 @@ class ValueNet:
     """
 
     def __init__(self, weights: dict[str, np.ndarray]):
-        self.w = {k: v.astype(np.float32) for k, v in weights.items()}
+        # Weight matrices are stored inputs first, as ``dot`` wants them.
+        self.w = {k: np.ascontiguousarray(v.astype(np.float32).T) for k, v in weights.items()}
 
     @classmethod
     def load(cls, path: str | Path) -> ValueNet:
@@ -94,13 +95,14 @@ class ValueNet:
             return cls(dict(data))
 
     def _linear(self, name, x):
-        return x @ self.w[f"{name}.weight"].T + self.w[f"{name}.bias"]
+        return dot(x, self.w[f"{name}.weight"]) + self.w[f"{name}.bias"]
 
     def __call__(self, g, flags):
         """Expected result, -1 to 1, for the player to move. Inputs are ``[mover, opponent]``."""
-        x = _relu(self._linear("flag1", np.concatenate([flags[0], flags[1]], axis=-1)))
-        x = _relu(self._linear("flag2", x))
-        x = np.concatenate([x.reshape(len(x), -1), g[0], g[1]], axis=1)
+        n = len(flags[0])
+        x = np.concatenate([flags[0], flags[1]], axis=-1).reshape(n * e.N_FLAGS, -1)
+        x = _relu(self._linear("flag2", _relu(self._linear("flag1", x))))
+        x = np.concatenate([x.reshape(n, -1), g[0], g[1]], axis=1)
         x = _relu(self._linear("body.0", x))
         x = _relu(self._linear("body.2", x))
         return np.tanh(self._linear("body.4", x)[:, 0])
@@ -136,7 +138,7 @@ class Search:
     """
 
     def __init__(self, value: ValueNet, policy: PolicyNet, *, candidates=4, worlds=WORLDS,
-                 depth=DEPTH, tau=0.03, floor=0.02, seconds=1.0, seed=None):  # fmt: skip
+                 depth=DEPTH, tau=0.03, floor=0.02, seconds=0.8, seed=None):  # fmt: skip
         self.value, self.net = value, pack(policy.w)
         self.candidates, self.worlds, self.depth = candidates, worlds, depth
         self.tau, self.floor, self.seconds = tau, floor, seconds

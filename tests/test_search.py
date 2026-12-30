@@ -1,8 +1,10 @@
 import numpy as np
 import pytest
 
+from battleline import Game
 from battleline import engine as e
 from battleline._jit import JIT
+from battleline.ai import bot
 from battleline.ai import features as ft
 from battleline.ai.net import Observation, PolicyNet
 from battleline.ai.search import Search, ValueNet, determinize
@@ -207,3 +209,14 @@ def test_bots_break_an_endless_run_of_passes(table):
         assert e.A_END in Observation().update(s).ids, turns
         table.do("pass")
     assert Observation().update(s).ids.tolist() == [e.A_TACTIC + 5 * e.N_FLAGS + 8]  # Mud
+
+
+@pytest.mark.parametrize("weights", [True, False])
+def test_the_strongest_bot_plays_with_or_without_the_value_weights(monkeypatch, weights):
+    monkeypatch.setattr(bot, "_value", value_net if weights else lambda: None)
+    player = bot.Bot("general", seed=0)
+    assert bool(player.search) == weights
+    assert bot.Bot("veteran").search is None
+    game = Game(order=np.random.default_rng(0).permutation(70).tolist())
+    for _ in range(12):
+        game.play(game.turn, player.choose(game))

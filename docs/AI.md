@@ -24,10 +24,36 @@
   The rulebook leaves that game undecided. With a neutral reward the network learned to do exactly
   that instead of losing, so in training the player who caused the stall loses.
 
+- **Endless passing**: the rules let two players who hold playable Tactics cards pass forever. Once
+  both have passed twice in a row, `encode_actions` stops offering a bot the pass if it has any
+  other move.
+
+## Looking ahead
+
+General does not simply play the network's favourite move (`battleline/ai/search.py`):
+
+1. Take the network's top few actions.
+2. Imagine a deal of every card the player cannot see. The sizes of the opponent's hand and the
+   decks, and cards the player put back with Scout, stay as they are. The real hidden cards are
+   never read; tests reshuffle them and check that the choice stays the same.
+3. Try each action in that imagined game and let the network play both sides for 12 more
+   decisions (`rollout.py`). The critic from training (`value.npz`) then says who is winning. It
+   sees both hands, which is fair because both are imagined or the player's own.
+4. Repeat for 32 imagined deals, the same ones for every action, and play the action with the best
+   average. The network's own preference counts too.
+
+Playing on needs numba. Without it, General uses 16 deals and asks the critic straight after the
+action. Without `value.npz` it plays the network's first choice. `python -m battleline.ai.bot`
+compiles everything ahead of time, so that no player has to wait for it.
+
+`policy.npz` and `value.npz` should come from the same training run: `training.train` writes both.
+
+RESULTS
+
 ## Opponents
 
 | Level | Player |
 | --- | --- |
 | Recruit | Rules of thumb, with some randomness (`heuristic.py`) |
 | Veteran | The network, sampling its moves |
-| General | The network, always playing its first choice |
+| General | The network with search |
