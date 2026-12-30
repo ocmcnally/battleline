@@ -61,7 +61,6 @@ export function Home() {
     <main className="home">
       <header className="masthead">
         <div className="wide top">
-          <p>Reiner Knizia's card game for two</p>
           <nav>
             <a className="text-button" href="#/rules">Rules</a>
             {supabase && <a className="text-button" href="#/ranking">Ranking</a>}
@@ -211,6 +210,7 @@ export function Home() {
         </section>
       </div>
 
+      <footer className="credit">Game design by Reiner Knizia</footer>
       </div>
     </main>
   );
