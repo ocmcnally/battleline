@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 
 from ._jit import njit
-from .cards import ALEXANDER, CAVALRY, DARIUS, N_COLORS, N_TROOPS, SHIELD
+from .cards import CAVALRY, DARIUS, N_COLORS, N_TROOPS, SHIELD
 
 HOST, SKIRMISH, BATTALION, PHALANX, WEDGE = 1, 2, 3, 4, 5
 CATEGORY_NAMES = ("", "Host", "Skirmish Line", "Battalion Order", "Phalanx", "Wedge")
@@ -99,7 +99,7 @@ def _best(cards, n, skip, size, fog, colors, counts):
     for i in range(n):
         if i == skip:
             continue
-        card = cards[i]
+        card = int(cards[i])  # table cells are 8-bit; the arithmetic below is not
         used += 1
         if card < N_TROOPS:
             v = card % 10 + 1
@@ -110,7 +110,7 @@ def _best(cards, n, skip, size, fog, colors, counts):
             total += v
             color = c if color == -1 or color == c else -2
             same_value = v if same_value == 0 or same_value == v else -1
-        elif card == ALEXANDER or card == DARIUS:
+        elif card <= DARIUS:
             leader = True
         elif card == CAVALRY:
             cavalry = True

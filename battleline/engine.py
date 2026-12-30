@@ -176,7 +176,6 @@ def legal_mask(s, mask):
     if s.phase == OVER:
         return 0
     me = s.turn
-    opp = 1 - me
     open_flags = np.empty(N_FLAGS, dtype=np.int8)
     n_open = 0
     for f in range(N_FLAGS):
@@ -240,7 +239,7 @@ def _legal_tactics(s, mask, open_flags, n_open):
     for card in range(ALEXANDER, FOG):
         if not s.hand[me, card]:
             continue
-        if (card == ALEXANDER or card == DARIUS) and s.leader_played[me]:
+        if card <= DARIUS and s.leader_played[me]:
             continue
         for f in range(N_FLAGS):
             mask[A_TACTIC + (card - N_TROOPS) * N_FLAGS + f] = open_flags[f]
@@ -289,7 +288,7 @@ def _lift(s, player, flag, slot):
     if slot == SLOT_MUD:
         s.mud[flag] = NOBODY
         return MUD
-    card = s.side[player, flag, slot]
+    card = int(s.side[player, flag, slot])
     for i in range(slot, s.side_n[player, flag] - 1):
         s.side[player, flag, i] = s.side[player, flag, i + 1]
     s.side_n[player, flag] -= 1
@@ -317,7 +316,7 @@ def _play_from_hand(s, card):
 def _draw_from(s, deck):
     me = s.turn
     s.deck_n[deck] -= 1
-    card = s.deck[deck, s.deck_n[deck]]
+    card = int(s.deck[deck, s.deck_n[deck]])
     s.deck[deck, s.deck_n[deck]] = NO_CARD
     s.hand[me, card] = 1
     s.hand_n[me] += 1
@@ -415,7 +414,7 @@ def apply(s, a):
         elif card == MUD:
             s.mud[flag] = me
         else:
-            if card == ALEXANDER or card == DARIUS:
+            if card <= DARIUS:
                 s.leader_played[me] = 1
             _add_to_side(s, me, flag, card)
         _to_draw(s)
@@ -447,7 +446,7 @@ def apply(s, a):
         s.phase = TRAITOR_TO
 
     elif a < A_DECK:
-        card = s.held
+        card = int(s.held)
         flag = a - A_PLACE
         s.held = NO_CARD
         if a == A_DISCARD:
