@@ -190,6 +190,7 @@ def main():
         if elapsed >= next_eval or left == 0:
             path = args.out / f"policy-{iteration:05d}.npz"
             export(actor, path)
+            export(critic, args.out / f"value-{iteration:05d}.npz")
             torch.save(
                 {
                     "actor": actor.state_dict(),

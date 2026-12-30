@@ -16,6 +16,7 @@ import torch
 from battleline import engine as e
 from battleline._jit import njit, prange
 from battleline.ai import features as ft
+from battleline.ai.rollout import pack, play_on
 from battleline.ai.search import determinize
 from battleline.cards import N_CARDS
 from training.model import Actor, Critic, log_softmax
@@ -65,9 +66,7 @@ class Settings:
 class Searcher:
     def __init__(self, actor: Actor, critic: Critic, settings: Settings, seed: int = 0):
         self.actor, self.critic, self.cfg = actor, critic, settings
-        self.encoder = Encoder(CHUNK)
         self.rng = np.random.default_rng(seed)
-        self.evals = 0
 
     @torch.no_grad()
     def policy(self, b):
@@ -78,19 +77,6 @@ class Searcher:
             torch.from_numpy(b.act_card), torch.from_numpy(b.row),
         )  # fmt: skip
         return log_softmax(logits, torch.from_numpy(b.row), len(b.turn)).numpy()
-
-    def _play_on(self, states):
-        live = np.flatnonzero(states.phase != e.OVER)
-        for i in range(0, len(live), CHUNK):
-            at = live[i : i + CHUNK]
-            b = self.encoder.encode(states[at])
-            logits = self.policy(b)
-            best = np.maximum.reduceat(logits, b.offset)
-            hits = np.flatnonzero(logits == best[b.row])[::-1]
-            pick = np.empty(len(at), np.int64)
-            pick[b.row[hits]] = hits
-            advance(states, at, b.ids[np.arange(len(at)), pick - b.offset])
-        self.evals += len(live)
 
     @torch.no_grad()
     def _judge(self, states, me):
@@ -115,8 +101,8 @@ class Searcher:
         _imagine(roots, which, w, self.rng.random((len(roots), w, N_CARDS)), states)
         me = np.repeat(roots.turn[which], w)
         advance(states, np.arange(len(states)), np.repeat(actions, w))
-        for _ in range(self.cfg.depth):
-            self._play_on(states)
+        if self.cfg.depth:
+            play_on(pack(self.actor.state_dict()), states, self.cfg.depth)
         return self._judge(states, me).reshape(-1, w).mean(1)
 
     def improve(self, roots, b, logp, explore=False):

@@ -84,8 +84,8 @@ def log_softmax(logits, row, n):
     return shifted - total.log()[row]
 
 
-def export(actor: Actor, path) -> None:
+def export(model: nn.Module, path) -> None:
     np.savez_compressed(
         path,
-        **{k: v.detach().cpu().numpy().astype(np.float16) for k, v in actor.state_dict().items()},
+        **{k: v.detach().cpu().numpy().astype(np.float16) for k, v in model.state_dict().items()},
     )

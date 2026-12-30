@@ -38,7 +38,7 @@ class Bot:
         kind, self.temperature = LEVELS[level]
         # The strongest level also looks ahead. Without the value weights it plays unaided.
         searches = kind == "network" and self.temperature == 0 and _value() is not None
-        self.search = Search(_value(), seed=seed) if searches else None
+        self.search = Search(_value(), self.policy, seed=seed) if searches else None
         self.policy = _policy(kind)
         self.observation = Observation()
         self.rng = np.random.default_rng(seed)

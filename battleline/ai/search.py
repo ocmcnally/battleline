@@ -13,12 +13,17 @@ from pathlib import Path
 import numpy as np
 
 from .. import engine as e
-from .._jit import njit
+from .._jit import JIT, njit
 from ..cards import N_CARDS, N_TROOPS, NO_CARD
 from . import features as ft
-from .net import _relu
+from .net import PolicyNet, _relu
+from .rollout import pack, play_one, workspace
 
 UNDECIDED = 2.0
+
+# Playing on makes search much stronger but needs compiled code. Without numba the value network
+# judges the position straight after the action.
+DEPTH, WORLDS = (12, 32) if JIT else (0, 16)
 
 
 @njit(cache=True)
@@ -102,16 +107,19 @@ class ValueNet:
 
 
 @njit(cache=True)
-def _try(root, luck, action, state, g, flags):
-    """Play ``action`` in an imagined world. Returns the result, or UNDECIDED if play goes on.
+def _try(net, depth, root, luck, action, state, room, g, flags):
+    """Play ``action`` in an imagined world, then let the policy make ``depth`` more decisions.
 
-    ``g`` and ``flags`` receive both players' views of what follows.
+    Returns the result, or UNDECIDED if play goes on, in which case ``g`` and ``flags`` receive
+    both players' views. ``room`` is working space for the policy.
     """
     state[0] = root
     s = state[0]
     determinize(s, root.turn, luck)
     e.apply(s, action)
     ft.auto_claim(s)
+    if depth:
+        play_one(net, state, 0, depth, room)
     if s.phase == e.OVER:
         return outcome(s, root.turn)
     for p in range(2):
@@ -124,14 +132,17 @@ class Search:
 
     Each candidate is tried in the same imagined worlds, and the value network judges the
     positions that follow. The policy's own preference still counts: ``tau`` sets how much.
+    It stops after ``seconds``, however few worlds it has seen by then.
     """
 
-    def __init__(self, value: ValueNet, *, candidates=4, worlds=16, tau=0.03, floor=0.02,
-                 seconds=1.0, seed=None):  # fmt: skip
-        self.value, self.tau, self.floor = value, tau, floor
-        self.candidates, self.worlds, self.seconds = candidates, worlds, seconds
+    def __init__(self, value: ValueNet, policy: PolicyNet, *, candidates=4, worlds=WORLDS,
+                 depth=DEPTH, tau=0.03, floor=0.02, seconds=1.0, seed=None):  # fmt: skip
+        self.value, self.net = value, pack(policy.w)
+        self.candidates, self.worlds, self.depth = candidates, worlds, depth
+        self.tau, self.floor, self.seconds = tau, floor, seconds
         self.rng = np.random.default_rng(seed)
         self._state = e.new_states(1)
+        self._room = workspace()
 
     def choose(self, state, ids, logits) -> int:
         """Index into ``ids`` of the action to play."""
@@ -150,7 +161,10 @@ class Search:
             flags = np.zeros((2, k, e.N_FLAGS, ft.N_FLAG), np.float32)
             sign, result = np.ones(k), np.zeros(k)
             for i, a in enumerate(tried):
-                result[i] = _try(state, luck, int(ids[a]), self._state, g[:, i], flags[:, i])
+                result[i] = _try(
+                    self.net, self.depth, state, luck, int(ids[a]),
+                    self._state, self._room, g[:, i], flags[:, i],
+                )  # fmt: skip
                 sign[i] = 1.0 if self._state[0].turn == me else -1.0
             total += np.where(result == UNDECIDED, sign * self.value(g, flags), result)
             rounds += 1

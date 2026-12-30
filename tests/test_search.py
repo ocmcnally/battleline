@@ -1,8 +1,10 @@
 import numpy as np
+import pytest
 
 from battleline import engine as e
+from battleline._jit import JIT
 from battleline.ai import features as ft
-from battleline.ai.net import Observation
+from battleline.ai.net import Observation, PolicyNet
 from battleline.ai.search import Search, ValueNet, determinize
 from battleline.cards import N_TROOPS
 
@@ -98,35 +100,49 @@ def test_every_hidden_card_can_turn_up_in_the_opponents_hand():
         assert np.allclose(share, s.hand[opp, cards].sum() / max(hidden[cards].sum(), 1), atol=0.1)
 
 
-def value_net(seed=0):
+def random_net(kind, sizes, seed=0):
     """Random weights: its opinions are arbitrary, but they depend on every input."""
     rng = np.random.default_rng(seed)
-    sizes = {
-        "flag1": (2 * ft.N_FLAG, 128), "flag2": (128, 48),
-        "body.0": (9 * 48 + 2 * ft.N_GLOBAL, 256), "body.2": (256, 256), "body.4": (256, 1),
-    }  # fmt: skip
     weights = {}
     for name, (a, b) in sizes.items():
         weights[f"{name}.weight"] = rng.normal(size=(b, a)) / a**0.5
         weights[f"{name}.bias"] = rng.normal(size=b) * 0.1
-    return ValueNet(weights)
+    return kind(weights)
+
+
+def value_net():
+    return random_net(ValueNet, {
+        "flag1": (2 * ft.N_FLAG, 128), "flag2": (128, 48),
+        "body.0": (9 * 48 + 2 * ft.N_GLOBAL, 256), "body.2": (256, 256), "body.4": (256, 1),
+    })  # fmt: skip
+
+
+def policy_net():
+    return random_net(PolicyNet, {
+        "flag1": (ft.N_FLAG, 96), "flag2": (96, 48),
+        "ctx1": (9 * 48 + ft.N_GLOBAL, 192), "ctx2": (192, 192),
+        "act1": (ft.N_ACTION + 48, 96), "act_ctx": (192, 96), "act2": (96, 96), "focus": (96, 1),
+        "out1": (288, 64), "out2": (64, 1),
+    })  # fmt: skip
 
 
 def choose(s, value, seed, **settings):
     o = Observation().update(s)
-    search = Search(value, tau=1e-4, floor=0.0, seconds=np.inf, seed=seed, **settings)
+    search = Search(value, policy_net(), tau=1e-4, floor=0.0, seconds=np.inf, seed=seed, **settings)
     return int(o.ids[search.choose(s, o.ids, np.zeros(len(o.ids), np.float32))])
 
 
-def test_choice_does_not_depend_on_the_real_hidden_cards():
+@pytest.mark.parametrize("depth", [0, 3])
+def test_choice_does_not_depend_on_the_real_hidden_cards(depth):
     rng = np.random.default_rng(2)
     value = value_net()
     seen = different = 0
-    for k, s in enumerate(positions()):
+    for k, s in enumerate(positions(60 if JIT or not depth else 20)):
         if len(Observation().update(s).ids) < 2:
             continue
         other = shuffle_hidden(s, int(s.turn), rng)
-        assert choose(s, value, k, worlds=2) == choose(other, value, k, worlds=2)
+        how = {"worlds": 2, "depth": depth}
+        assert choose(s, value, k, **how) == choose(other, value, k, **how)
         # The same judge shown the real cards would have told the two games apart.
         views = []
         for real in (s, other):
@@ -136,14 +152,14 @@ def test_choice_does_not_depend_on_the_real_hidden_cards():
             views.append(value(g, flags)[0])
         different += views[0] != views[1]
         seen += 1
-    assert seen > 30 and different > seen / 2
+    assert seen > 12 and different > seen / 2
 
 
 def test_search_leaves_the_game_untouched():
     for k, s in enumerate(positions(10)):
         before = s.tobytes()
         if len(Observation().update(s).ids):
-            choose(s, value_net(), k, worlds=1)
+            choose(s, value_net(), k, worlds=1, depth=1)
         assert s.tobytes() == before
 
 
@@ -163,6 +179,31 @@ def test_a_winning_claim_is_found():
     s.deck[0, : len(rest)] = rest
     s.deck_n[0] = len(rest)
     o = Observation().update(s)
-    search = Search(value_net(), candidates=99, floor=0.0, worlds=1, seconds=np.inf, seed=0)
+    search = Search(
+        value_net(),
+        policy_net(),
+        depth=0,
+        candidates=99,
+        floor=0.0,
+        worlds=1,
+        seconds=np.inf,
+        seed=0,
+    )
     picked = int(o.ids[search.choose(s, o.ids, np.zeros(len(o.ids), np.float32))])
     assert picked == 9 * 9 + 2  # red 10 completes 8-9-10 at the third Flag
+
+
+def test_bots_break_an_endless_run_of_passes(table):
+    """Both keep passing by choice: allowed by the rules, but bots must not do it forever."""
+    s = table.s
+    s.claimed[:] = (1, 1, 0, 0, 1, 1, 0, 0, e.NOBODY)
+    table.lay(0, 8, "orange-10")
+    table.lay(1, 8, "red-1", "blue-2", "green-5")
+    table.hand(0, "mud")
+    table.hand(1, "yellow-1")
+    table.deck("troops")
+    table.deck("tactics")
+    for turns in range(ft.PATIENCE):
+        assert e.A_END in Observation().update(s).ids, turns
+        table.do("pass")
+    assert Observation().update(s).ids.tolist() == [e.A_TACTIC + 5 * e.N_FLAGS + 8]  # Mud

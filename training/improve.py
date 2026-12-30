@@ -92,14 +92,15 @@ def main():
     parser.add_argument("--minutes", type=float, default=30)
     parser.add_argument("--games", type=int, default=1024, help="games played in parallel")
     parser.add_argument("--steps", type=int, default=16, help="decisions per game per update")
-    parser.add_argument("--epochs", type=int, default=2)
+    parser.add_argument("--epochs", type=int, default=3)
     parser.add_argument("--minibatch", type=int, default=2048)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--lam", type=float, default=0.96)
     parser.add_argument("--candidates", type=int, default=4)
-    parser.add_argument("--worlds", type=int, default=16)
-    parser.add_argument("--depth", type=int, default=2, help="decisions played out per world")
-    parser.add_argument("--tau", type=float, default=0.1)
+    parser.add_argument("--worlds", type=int, default=4)
+    parser.add_argument("--depth", type=int, default=6, help="decisions played out per world")
+    parser.add_argument("--floor", type=float, default=0.01, help="least probability searched")
+    parser.add_argument("--tau", type=float, default=0.05)
     parser.add_argument("--keep-random", type=float, default=0.05)
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cpu")
@@ -119,8 +120,7 @@ def main():
     first, play_actor, play_critic = Actor(), Actor(), Critic()
     first.load_state_dict(saved["actor"])
     optimizer = torch.optim.Adam([*actor.parameters(), *critic.parameters()], lr=args.lr, eps=1e-5)
-    # No lower limit on probability here: rare moves must be tried to be learned.
-    settings = Settings(args.candidates, args.worlds, args.depth, args.tau, 0.0)
+    settings = Settings(args.candidates, args.worlds, args.depth, args.tau, args.floor)
     searcher = Searcher(play_actor, play_critic, settings, args.seed)
 
     env = VectorEnv(args.games, args.seed)
@@ -135,6 +135,7 @@ def main():
         left = max(0.0, 1 - elapsed / args.minutes)
         if elapsed >= next_eval or left == 0:
             export(actor, args.out / f"policy-{iteration:05d}.npz")
+            export(critic, args.out / f"value-{iteration:05d}.npz")
             state = {"actor": actor, "critic": critic, "optimizer": optimizer}
             torch.save({k: v.state_dict() for k, v in state.items()}, args.out / "checkpoint.pt")
             me = NetPlayer(play_actor)
@@ -142,7 +143,7 @@ def main():
                 "minutes": round(elapsed, 1),
                 "iteration": iteration,
                 "decisions": iteration * args.games * args.steps,
-                "vs_start": [round(x, 3) for x in match(me, NetPlayer(first), 1000, seed=1)],
+                "vs_start": [round(x, 3) for x in match(me, NetPlayer(first), 2000, seed=1)],
                 "vs_heuristic": [round(x, 3) for x in match(me, HeuristicPlayer(), 1000, seed=2)],
             }
             print(json.dumps(row), flush=True)
