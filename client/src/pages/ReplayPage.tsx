@@ -11,6 +11,7 @@ export function ReplayPage({ roomId }: { roomId: string }) {
   const [replay, setReplay] = useState<Replay | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [at, setAt] = useState(0);
+  const [revealed, setRevealed] = useState(true);
 
   useEffect(() => {
     api<Replay>("GET", `/api/rooms/${roomId}/replay`).then(setReplay, (e: Error) => setError(e.message));
@@ -37,8 +38,12 @@ export function ReplayPage({ roomId }: { roomId: string }) {
     <main className="game replay">
       <header className="player opp">
         <div className="who"><strong>{replay.names.opp}</strong></div>
-        <MiniHand cards={view.opp_cards ?? []} />
-        <nav><a className="text-button" href={`#/game/${roomId}`}>Back to the game</a></nav>
+        <MiniHand cards={revealed ? (view.opp_cards ?? []) : []} />
+        <nav>
+          <button type="button" className="text-button" aria-pressed={revealed} onClick={() => setRevealed((r) => !r)}>
+            {revealed ? "Hide their hand" : "Show their hand"}
+          </button>
+          <a className="text-button" href={`#/game/${roomId}`}>Back to the game</a></nav>
       </header>
       <Table view={view} marks={marks} />
       <footer className="player me">

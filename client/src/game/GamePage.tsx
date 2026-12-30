@@ -46,6 +46,7 @@ function Game({ room, connected, error, send }: GameProps) {
   const { view, events, at } = room;
   const names = { me: room.names.me, opp: room.names.opp ?? "Opponent" };
   const [history, setHistory] = useState(false);
+  const [revealed, setRevealed] = useState(false);
   const [resigning, setResigning] = useState(false);
   const [sort, setSort] = useState<"color" | "value">("color");
   const [closed, setClosed] = useState(0); // game number whose result has been dismissed
@@ -112,6 +113,7 @@ function Game({ room, connected, error, send }: GameProps) {
   const escape = useCallback(() => { clear(); live(); }, [clear, live]);
   useKeys(root, { moment: `${at}:${view.turn}`, next, clear: escape, step: stepBack, lookingBack });
 
+  const theirHand = over && revealed && shown.opp_cards ? sortHand(shown.opp_cards, sort) : null;
   const showResult = over && closed !== room.game_number;
   const nav = (
     <>
@@ -119,6 +121,11 @@ function Game({ room, connected, error, send }: GameProps) {
         History
       </button>
       <a className="text-button" href="#/rules" target="_blank" rel="noreferrer">Rules</a>
+      {over && (
+        <button type="button" className="text-button" aria-pressed={revealed} onClick={() => setRevealed((r) => !r)}>
+          {revealed ? "Hide their hand" : "Show their hand"}
+        </button>
+      )}
       {over ? (
         <a className="text-button" href="#/">Leave</a>
       ) : (
@@ -128,7 +135,7 @@ function Game({ room, connected, error, send }: GameProps) {
   );
 
   return (
-    <main ref={root} className={`game ${history ? "with-history" : ""} ${lookingBack ? "past" : ""}`}>
+    <main ref={root} className={`game ${history ? "with-history" : ""} ${lookingBack ? "past" : ""} ${theirHand ? "revealed" : ""}`}>
       <header className="player opp">
         <Player side="opp" room={room} view={shown} name={names.opp} />
         <span
@@ -155,6 +162,11 @@ function Game({ room, connected, error, send }: GameProps) {
           </details>
         ) : (
           <nav>{nav}</nav>
+        )}
+        {theirHand && (
+          <div className="their-hand" role="group" aria-label={`${names.opp}'s hand`}>
+            {theirHand.map((card) => <Card key={card} card={card} />)}
+          </div>
         )}
       </header>
 

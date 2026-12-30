@@ -16,7 +16,8 @@ export function usePast(room: ActiveRoom, turns: number) {
   const view: View | undefined =
     at !== null && past?.game_number === room.game_number ? past.frames[at] : undefined;
 
-  const missing = at !== null && !view;
+  // Positions fetched during the game lack the opponent's hands, which are open once it is over.
+  const missing = at !== null && (!view || (room.status === "over" && !view.opp_cards));
   useEffect(() => {
     if (!missing) return;
     let stale = false;
