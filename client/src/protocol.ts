@@ -118,6 +118,12 @@ export interface OpenTable extends Terms {
   rating: Rating | null;
 }
 
+/** The table before each turn so far, as this player saw it. */
+export interface Past {
+  game_number: number;
+  frames: View[];
+}
+
 export interface Replay {
   names: { me: string; opp: string };
   frames: View[];

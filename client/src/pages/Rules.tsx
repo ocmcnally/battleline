@@ -70,10 +70,16 @@ export function Rules() {
       <h2>Passing</h2>
       <p>You can pass only when you have no Troop card you are able to play.</p>
 
+      <h2>Looking back</h2>
+      <p>
+        The left and right arrow keys step through the turns so far, and so does History. You return
+        to the game when something happens, or with Escape.
+      </p>
+
       <h2>Without a mouse</h2>
       <p>
-        Arrow keys move between your hand, the Flags and the decks. Enter chooses, and Escape puts a
-        card back.
+        Press the up or down arrow to start. All four arrows then move between your hand, the Flags
+        and the decks. Enter chooses, and Escape puts a card back.
       </p>
 
       <h2>Playing a match</h2>

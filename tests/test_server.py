@@ -201,3 +201,42 @@ def test_names_are_cleaned():
 )
 def test_time_categories(ms, category):
     assert ratings.category_for(ms) == category
+
+
+def test_history_shows_only_what_the_player_saw(api):
+    """Every earlier position must equal the one the server sent when it was current."""
+    from battleline.ai.bot import Bot
+
+    async def run():
+        room = rooms.Room(User("a", "Ann", True), rooms.Terms())
+        room.seats.append(rooms.Seat(User("b", "Bob", True)))
+        room.start()
+        bots = [Bot("recruit", 1), Bot("recruit", 2)]
+        seen, by = [[], []], None
+        while not room.game.over and len(room.game.actions) < 90:
+            turn = room.game.turn
+            if turn != by:
+                for me in (0, 1):
+                    seen[me].append(room.message(me)["view"] | {"legal": []})
+                by = turn
+            await room.act(turn, bots[turn].choose(room.game), len(room.game.actions))
+        if not room.game.over:
+            await room.resign(1 - by)  # an entry of its own, after a turn that was cut short
+            for me in (0, 1):
+                seen[me].append(None)
+        for me in (0, 1):
+            history = room.history(me)
+            assert history["game_number"] == room.message(me)["game_number"]
+            frames = history["frames"]
+            assert len(frames) == len(seen[me])
+            assert all(b is None or a == b for a, b in zip(frames, seen[me], strict=True))
+            assert all("opp_cards" not in f for f in frames)
+
+    asyncio.run(run())
+
+
+def test_strangers_cannot_look_back(api):
+    room = start_pair(api)
+    eve = {"Authorization": "Bearer guest:" + "e" * 32, "X-Guest-Name": "Eve"}
+    assert api.get(f"/api/rooms/{room}/history", headers=eve).status_code == 403
+    assert api.get(f"/api/rooms/{room}/history", headers=ANN).json()["frames"] == []

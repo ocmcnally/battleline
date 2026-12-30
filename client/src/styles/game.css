@@ -52,6 +52,12 @@
   justify-items: center;
 }
 .flag-column.open { cursor: pointer; }
+/* A Tactics card did something here on the turn being pointed out. */
+.struck {
+  --lit: rgb(255 255 255 / 0.5);
+  background: linear-gradient(var(--lit) calc(50% - var(--band) / 2), transparent 0 calc(50% + var(--band) / 2), var(--lit) 0);
+  box-shadow: inset 0 0 0 2px #fff;
+}
 
 .side { display: flex; flex-direction: column; align-items: center; width: 100%; }
 .side.opp { justify-content: flex-end; padding-bottom: 5px; }
@@ -176,6 +182,7 @@
   text-align: center;
 }
 .env.fresh { animation: land 0.32s ease-out; text-decoration: underline; text-decoration-thickness: 2px; }
+.struck .env.fresh { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink); }
 .env.target { box-shadow: 0 0 0 2px var(--ink), 0 0 0 5px #fff; cursor: pointer; }
 .env.selected { background: var(--act-now); }
 .place-here { outline: 2px dashed #fff; outline-offset: -4px; }
@@ -224,6 +231,45 @@
 .deck.ready:hover .pile { transform: translateY(-4px); }
 .known { background: #fff; color: var(--ink); }
 
+/* ── Tactics cards, shown where they can't be missed ── */
+.tactic-note {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: calc(50% + var(--card-w) * 0.85);
+  display: grid;
+  place-items: center;
+  width: calc((100% - var(--card-w) * 1.12 * 9) / 2);
+  padding: 0 0.8rem;
+  container-type: size;
+}
+.tactic-card { display: grid; justify-items: center; gap: 0.5rem; max-width: 13rem; text-align: center; }
+.tactic-card p { font-size: 0.82rem; line-height: 1.25; text-wrap: balance; }
+.tactic-card b { display: block; font-size: 1rem; }
+.tactic-card .card-name { display: none; }
+.tactic-note .card { --h: calc(var(--w) * 1.42); }
+.tactic-note .card .face { box-shadow: 0 0 0 3px var(--ink); }
+@container (max-width: 125px) or (max-height: 150px) { .tactic-note .tactic-card { display: none; } }
+
+.announced { position: absolute; z-index: 9; inset: 0; display: grid; place-items: center; pointer-events: none; animation: announce 2.6s both; }
+.announced .tactic-card {
+  --card-w: clamp(110px, 24vmin, 190px);
+  --h: calc(var(--card-w) * 1.42);
+  max-width: min(19rem, 86vw);
+  padding: 1.1rem 1.4rem;
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  box-shadow: 0 10px 40px rgb(28 42 49 / 0.45);
+}
+.announced p { font-size: 1rem; }
+.announced b { font-size: 1.5rem; font-stretch: 80%; font-weight: 800; }
+@keyframes announce {
+  0% { opacity: 0; transform: scale(0.7); }
+  8% { opacity: 1; transform: scale(1.04); }
+  12%, 86% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: scale(0.94); }
+}
+
 /* ── Players ── */
 .player { padding: 0 clamp(0.6rem, 2vw, 1.5rem); }
 .player.opp { display: flex; align-items: center; gap: 1.2rem; background: var(--north); }
@@ -237,6 +283,8 @@
   text-align: center;
   text-wrap: balance;
 }
+/* A turn with a Tactics card is reported on a dark plate. */
+.report.with-tactic > span:not(.sr-only) { display: inline-block; padding: 0.15em 0.7em; background: var(--ink); color: #fff; }
 .lead-verb { display: block; }
 .lead-verb::first-letter { text-transform: uppercase; }
 
@@ -305,9 +353,25 @@
   overscroll-behavior: contain;
 }
 .history > * + * { margin-top: 0.8rem; }
-.history header { display: flex; justify-content: space-between; align-items: baseline; }
-.history ol { list-style: none; }
-.history li { padding: 0.45rem 0; border-top: 1px solid var(--line); line-height: 1.4; }
+.history { display: flex; flex-direction: column; }
+.history header { display: flex; align-items: center; gap: 0.9rem; }
+.history header .text-button { margin-left: auto; }
+.history ol { flex: 1 1 14rem; min-height: 14rem; margin-inline: -1.2rem; overflow-y: auto; list-style: none; border-block: 1px solid var(--line); overscroll-behavior: contain; }
+.history li + li { border-top: 1px solid var(--line); }
+.history li button { display: grid; grid-template-columns: 1.6rem 1fr; width: 100%; padding: 0.45rem 1.2rem 0.45rem 0.8rem; border: 0; background: none; line-height: 1.4; text-align: left; cursor: pointer; }
+.history li button:hover { background: var(--south); }
+.history li button:focus-visible { outline-offset: -3px; box-shadow: none; }
+.history li [aria-current] { background: var(--ink); color: #fff; }
+.history .number { color: var(--ink-soft); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.history [aria-current] .number { color: inherit; }
+.steps { display: inline-flex; gap: 4px; }
+.steps button { display: grid; place-items: center; width: 2.4rem; height: 2.2rem; padding: 0; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper); cursor: pointer; }
+.steps button:hover:not(:disabled) { background: var(--ink); color: #fff; }
+.steps button:disabled { opacity: 0.35; cursor: default; }
+.steps svg { width: 1.2rem; }
+/* An earlier position: the line loses its weight, so it can't be mistaken for the live table. */
+.past .table::before { background: repeating-linear-gradient(135deg, var(--ink) 0 14px, #33464f 14px 28px); }
+.looking-back .prompt { padding: 0.1em 0.5em; font-variant-numeric: tabular-nums; }
 .discards { --card-w: 60px; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 0.3rem; }
 /* Where there is width, the table moves over instead of being covered. */
 @media (min-width: 1000px) {
@@ -388,10 +452,12 @@
   .player.opp .backs { grid-area: backs; }
   .backs i { width: 10px; height: 15px; margin-right: 1px; }
   .report { grid-area: report; order: 0; font-size: 0.92rem; line-height: 1.25; text-align: left; text-wrap: pretty; }
+  .report.with-tactic > span:not(.sr-only) { padding: 0.1em 0.45em; font-size: 0.84rem; line-height: 1.18; }
   .who strong { font-size: 1.1rem; }
   .who { gap: 0.6rem; }
   .clock { font-size: 1.15rem; }
 
+  .wide-only { display: none; }
   .menu { grid-area: menu; position: relative; }
   .menu summary { padding: 0.35rem 0; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; list-style: none; cursor: pointer; }
   .menu summary::-webkit-details-marker { display: none; }

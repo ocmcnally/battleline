@@ -267,6 +267,10 @@ class Room:
 
     # ── Talking to players ───────────────────────────────────────────────────
 
+    @property
+    def game_number(self) -> int:
+        return self.games_played + (0 if self.game.over else 1)
+
     def message(self, me: int) -> dict:
         opp = 1 - me
         other = self.seats[opp] if len(self.seats) > 1 else None
@@ -286,7 +290,7 @@ class Room:
             return out
         out |= {
             "at": len(self.game.actions),
-            "game_number": self.games_played + (0 if self.game.over else 1),
+            "game_number": self.game_number,
             "view": self.game.view(me),
             "events": [
                 {**e.seen_by(me), "by": "me" if e.player == me else "opp"} for e in self.game.events
@@ -347,6 +351,22 @@ class Room:
 
     async def broadcast(self) -> None:
         self._notify()
+
+    def history(self, me: int) -> dict:
+        """The table as ``me`` saw it before each turn so far, for looking back during a game."""
+        current, number = self.game, self.game_number
+        record, events = current.record(), list(current.events)
+        game = Game(first=record["first"], advanced=record["advanced"], order=record["order"])
+        actions = iter(record["actions"])
+        frames, by = [], None
+        for event in events:
+            if event.player != by:
+                frames.append(game.view(me) | {"legal": []})
+                by = event.player
+            action = next(actions, None)  # a resignation or a lost clock is not an action
+            if action is not None:
+                game.play(game.turn, action)
+        return {"game_number": number, "frames": frames}
 
     def replay(self, me: int) -> dict:
         """Every position of the finished game, with both hands face up."""

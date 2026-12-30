@@ -19,7 +19,7 @@
 .masthead h1 {
   grid-area: 1 / 1 / 2 / 5;
   width: min-content;
-  margin: 0 0 -0.045em -0.03em;
+  margin: 0 0 0.17em -0.03em;
   font-size: calc(var(--card-w) * 1.72);
   font-stretch: 66%;
   font-weight: 850;

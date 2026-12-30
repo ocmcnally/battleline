@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "../lib/Dialog";
 import { go } from "../lib/route";
-import { playCardSound } from "../lib/sound";
+import { playCardSound, playTacticSound } from "../lib/sound";
 import { PHONE, useMedia } from "../lib/useMedia";
-import type { ActiveRoom, Side } from "../protocol";
+import type { ActiveRoom, CardId, GameEvent, Side, View } from "../protocol";
 import { Card, cardName, parseTroop, sortHand } from "./cards";
 import { Clock } from "./Clock";
-import { History } from "./History";
-import { describeTurn, latestTurn, marksOf } from "./story";
+import { History, Steps } from "./History";
+import { describeTurn, latestTurn, marksOf, tacticIn, turnsOf } from "./story";
 import { Decks, Table } from "./Table";
 import { useKeys } from "./useKeys";
+import { usePast } from "./usePast";
 import { useRoom } from "./useRoom";
 import { useTurn } from "./useTurn";
 import { Waiting } from "./Waiting";
+
+const ANNOUNCE_MS = 2600;
+const NOTHING: GameEvent[] = [];
 
 export function GamePage({ roomId }: { roomId: string }) {
   const { room, connected, gone, error, send } = useRoom(roomId);
@@ -44,7 +48,9 @@ function Game({ room, connected, error, send }: GameProps) {
   const [resigning, setResigning] = useState(false);
   const [sort, setSort] = useState<"color" | "value">("color");
   const [closed, setClosed] = useState(0); // game number whose result has been dismissed
+  const [announced, setAnnounced] = useState<CardId | null>(null);
   const phone = useMedia(PHONE);
+  const beside = useMedia("(min-width: 1000px)"); // the history panel leaves the table uncovered
   const root = useRef<HTMLElement>(null);
 
   // `at` lives in a ref so that `act` stays stable and always refers to the table on screen.
@@ -55,18 +61,34 @@ function Game({ room, connected, error, send }: GameProps) {
 
   const theirs = useMemo(() => latestTurn(events, "opp"), [events]);
   const mine = useMemo(() => latestTurn(events, "me"), [events]);
-  const marks = useMemo(() => marksOf(theirs), [theirs]);
+  const turns = useMemo(() => turnsOf(events), [events]);
+  const past = usePast(room, turns.length);
+  const lookingBack = past.at !== null;
+  /** The table on show: the live one, or an earlier one while looking back. */
+  const shown = past.view ?? view;
+  const pointedOut = past.at === null ? theirs : (turns[past.at - 1] ?? NOTHING);
+  const marks = useMemo(() => marksOf(pointedOut), [pointedOut]);
+  const tactic = useMemo(() => tacticIn(pointedOut), [pointedOut]);
   const drawn = useMemo(() => new Set(mine.filter((e) => e.kind === "draw").map((e) => e.card)), [mine]);
-  const hand = useMemo(() => sortHand(view.hand, sort), [view.hand, sort]);
+  const hand = useMemo(() => sortHand(shown.hand, sort), [shown.hand, sort]);
 
   const count = useRef(events.length);
   useEffect(() => {
     const added = events.slice(count.current);
     count.current = events.length;
-    if (added.some((e) => e.kind === "play" || e.kind === "place" || e.kind === "claim")) {
+    const surprise = tacticIn(added.filter((e) => e.by === "opp"));
+    if (surprise) {
+      playTacticSound();
+      setAnnounced(surprise);
+    } else if (added.some((e) => e.kind === "play" || e.kind === "place" || e.kind === "claim")) {
       playCardSound();
     }
   }, [events]);
+  useEffect(() => {
+    if (!announced) return;
+    const timer = setTimeout(() => setAnnounced(null), ANNOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [announced]);
 
   const over = room.status === "over";
   const myTurn = view.turn === "me";
@@ -83,7 +105,11 @@ function Game({ room, connected, error, send }: GameProps) {
       : view.phase === "redeploy_to" || view.phase === "traitor_to"
         ? ".pennant:not(:disabled)"
         : ".hand button.card, .order .button";
-  useKeys(root, `${at}:${view.turn}`, next, turn.clear);
+  const { clear } = turn;
+  const { live, show, step } = past;
+  const stepBack = useCallback((by: number) => { clear(); step(by); }, [clear, step]);
+  const escape = useCallback(() => { clear(); live(); }, [clear, live]);
+  useKeys(root, { moment: `${at}:${view.turn}`, next, clear: escape, step: stepBack, lookingBack });
 
   const showResult = over && closed !== room.game_number;
   const nav = (
@@ -101,18 +127,26 @@ function Game({ room, connected, error, send }: GameProps) {
   );
 
   return (
-    <main ref={root} className={`game ${history ? "with-history" : ""}`}>
+    <main ref={root} className={`game ${history ? "with-history" : ""} ${lookingBack ? "past" : ""}`}>
       <header className="player opp">
-        <Player side="opp" room={room} name={names.opp} />
+        <Player side="opp" room={room} view={shown} name={names.opp} />
         <span
           className="backs"
           role="img"
-          aria-label={`${names.opp} holds ${view.opp_hand.troops} Troop and ${view.opp_hand.tactics} Tactics cards`}
+          aria-label={`${names.opp} holds ${shown.opp_hand.troops} Troop and ${shown.opp_hand.tactics} Tactics cards`}
         >
-          {Array.from({ length: view.opp_hand.troops }, (_, i) => <i key={i} className="troops" />)}
-          {Array.from({ length: view.opp_hand.tactics }, (_, i) => <i key={`t${i}`} className="tactics" />)}
+          {Array.from({ length: shown.opp_hand.troops }, (_, i) => <i key={i} className="troops" />)}
+          {Array.from({ length: shown.opp_hand.tactics }, (_, i) => <i key={`t${i}`} className="tactics" />)}
         </span>
-        <p className="report" role="status"><Report room={room} theirs={theirs} name={names.opp} /></p>
+        <p className={`report ${tactic ? "with-tactic" : ""}`} role="status">
+          {lookingBack ? (
+            pointedOut.length > 0 ? (
+              <span>{pointedOut[0].by === "me" ? "You" : names.opp} {describeTurn(pointedOut)}.</span>
+            ) : "The deal."
+          ) : (
+            <Report room={room} theirs={theirs} name={names.opp} />
+          )}
+        </p>
         {phone ? (
           <details className="menu" onClick={(e) => (e.target as Element).closest("button, a") && (e.currentTarget.open = false)}>
             <summary>Menu</summary>
@@ -123,10 +157,25 @@ function Game({ room, connected, error, send }: GameProps) {
         )}
       </header>
 
-      <Table view={view} turn={turn} marks={marks} />
+      <Table
+        view={shown}
+        turn={lookingBack ? undefined : turn}
+        marks={marks}
+        tactic={tactic}
+        announced={lookingBack ? null : announced}
+      />
 
       <footer className="player me">
-        <Player side="me" room={room} name={names.me} />
+        <Player side="me" room={room} view={shown} name={names.me} />
+        {lookingBack ? (
+          <div className="order looking-back" role="status">
+            <Steps past={past} last={turns.length} />
+            <p className="prompt">{past.at ? `Turn ${past.at} of ${turns.length}` : "Before the first turn"}</p>
+            <button type="button" className="button" onClick={live}>
+              {myTurn ? "Back to your turn" : "Back to now"}
+            </button>
+          </div>
+        ) : (
         <div className="order">
           <p className={myTurn ? "prompt" : "prompt idle"} role="status">
             {!connected ? (
@@ -150,19 +199,21 @@ function Game({ room, connected, error, send }: GameProps) {
             <button type="button" className="button" onClick={() => setClosed(0)}>Result</button>
           )}
         </div>
+        )}
         <div
           className="hand"
           role="group"
           aria-label="Your hand"
-          style={{ "--n": Math.max(7, hand.length + (view.held && myTurn ? 1 : 0)) } as React.CSSProperties}
+          style={{ "--n": Math.max(7, hand.length + (view.held && myTurn && !lookingBack ? 1 : 0)) } as React.CSSProperties}
         >
-          {view.held && myTurn && (
+          {view.held && myTurn && !lookingBack && (
             <span className="held">
               <Card card={view.held} selected />
               <span className="sr-only">{cardName(view.held)} is waiting for a Flag</span>
             </span>
           )}
           {hand.map((card) => {
+            if (lookingBack) return <Card key={card} card={card} />;
             const choosing = myTurn && (view.phase === "play" || view.phase === "scout_return");
             const reading = !myTurn && !over && !parseTroop(card);
             return (
@@ -182,10 +233,23 @@ function Game({ room, connected, error, send }: GameProps) {
         <button type="button" className="text-button sort" onClick={() => setSort(sort === "color" ? "value" : "color")}>
           Sort by {sort === "color" ? "value" : "color"}
         </button>
-        {phone && <Decks view={view} turn={turn} />}
+        {phone && <Decks view={shown} turn={lookingBack ? undefined : turn} />}
       </footer>
 
-      {history && <History events={events} names={names} view={view} onClose={() => setHistory(false)} />}
+      {history && (
+        <History
+          turns={turns}
+          names={names}
+          view={shown}
+          past={past}
+          onChoose={(n) => {
+            clear();
+            show(n);
+            if (!beside) setHistory(false);
+          }}
+          onClose={() => setHistory(false)}
+        />
+      )}
       {resigning && !over && (
         <Dialog title="Resign this game?" onClose={() => setResigning(false)}>
           <p>{names.opp} wins if you do.</p>
@@ -217,15 +281,17 @@ function Report({ room, theirs, name }: { room: ActiveRoom; theirs: ActiveRoom["
   );
 }
 
-function Player({ side, room, name }: { side: Side; room: ActiveRoom; name: string }) {
-  const { view, points, clock } = room;
+/** Name, Flags in the position on show, and the live clock. */
+function Player({ side, room, view, name }: { side: Side; room: ActiveRoom; view: View; name: string }) {
+  const { points, clock } = room;
   const flags = view.flags.filter((f) => f.claimed === side).length;
-  const active = view.turn === side;
+  const active = room.view.turn === side;
   return (
     <div className={`who ${active ? "active" : ""}`}>
       <strong title={name}>{name}</strong>
       <span className="score">
-        {flags} {flags === 1 ? "Flag" : "Flags"}
+        {flags} {flags === 1 ? "Flag" : "Flags"}, {view.tactics_played[side]} Tactics
+        <span className="wide-only"> played</span>
         {room.game_number > 1 && <>, {points[side]} points</>}
       </span>
       {side === "opp" && !room.opp_present && <span className="away">Away</span>}

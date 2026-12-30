@@ -166,6 +166,17 @@ async def cancel_table(room_id: str, user: CurrentUser) -> dict:
     return {"ok": True}
 
 
+@app.get("/api/rooms/{room_id}/history")
+async def history(room_id: str, user: CurrentUser) -> dict:
+    room = find_room(room_id)
+    seat = room.seat_of(user.id)
+    if seat is None:
+        raise HTTPException(403, "You are not playing in that game.")
+    if room.game is None:
+        raise HTTPException(409, "That game has not started.")
+    return await asyncio.to_thread(room.history, seat)
+
+
 @app.get("/api/rooms/{room_id}/replay")
 async def replay(room_id: str, user: CurrentUser) -> dict:
     room = find_room(room_id)

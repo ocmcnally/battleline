@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import type { CardId, GameEvent, Side } from "../protocol";
-import { CardToken } from "./cards";
+import { CardToken, cardName, parseTroop } from "./cards";
 
 /** Consecutive actions by one player, oldest first. */
 export function turnsOf(events: GameEvent[]): GameEvent[][] {
@@ -33,18 +33,13 @@ export function describeTurn(turn: GameEvent[]): ReactNode {
         break;
       case "redeploy":
       case "traitor": {
-        const verb = e.kind === "redeploy" ? "redeployed" : "used the Traitor on";
-        if (next?.kind === "place" || next?.kind === "discard") {
-          i++;
-          parts.push(
-            <>
-              {verb} {target} from {flag(e.flag)}
-              {next.kind === "place" ? <> to {flag(next.flag)}</> : <> to the discards</>}
-            </>,
-          );
-        } else {
-          parts.push(<>{verb} {target} from {flag(e.flag)}</>);
-        }
+        const moved = next?.kind === "place" ? <> to {flag(next.flag)}</> : null;
+        const discarded = next?.kind === "discard";
+        if (moved || discarded) i++;
+        const verb = e.kind === "traitor" ? "take" : discarded ? "discard" : "move";
+        parts.push(
+          <>used <b>{cardName(e.kind)}</b> to {verb} {target} from {flag(e.flag)}{moved}</>,
+        );
         break;
       }
       case "place":
@@ -54,12 +49,12 @@ export function describeTurn(turn: GameEvent[]): ReactNode {
         parts.push(<>discarded {card}</>);
         break;
       case "deserter":
-        parts.push(<>used the Deserter to discard {target} from {flag(e.flag)}</>);
+        parts.push(<>used <b>Deserter</b> to discard {target} from {flag(e.flag)}</>);
         break;
       case "scout": {
         const drawn: GameEvent[] = [];
         while (turn[i + 1]?.kind === "draw" && drawn.length < 3) drawn.push(turn[++i]);
-        parts.push(<>sent the Scout{drawn.length > 0 && <> for {listCards(drawn)}</>}</>);
+        parts.push(<>sent the <b>Scout</b>{drawn.length > 0 && <> for {listCards(drawn)}</>}</>);
         break;
       }
       case "claim":
@@ -111,8 +106,19 @@ function join(parts: ReactNode[]): ReactNode {
   ));
 }
 
+/** The Tactics card played in a turn, if any. */
+export function tacticIn(turn: GameEvent[]): CardId | null {
+  for (const e of turn) {
+    if (e.kind === "play" && e.card && !parseTroop(e.card)) return e.card;
+    if (["scout", "redeploy", "deserter", "traitor"].includes(e.kind)) return e.kind;
+  }
+  return null;
+}
+
 /** Where a turn touched the table, so the table can point it out. */
 export interface Marks {
+  /** Flags a Tactics card was played at or changed. */
+  struck: Set<number>;
   /** `flag:card` for cards put down. */
   placed: Set<string>;
   /** Cards that left one side of a Flag. */
@@ -120,8 +126,10 @@ export interface Marks {
 }
 
 export function marksOf(turn: GameEvent[]): Marks {
-  const marks: Marks = { placed: new Set(), gone: [] };
+  const marks: Marks = { struck: new Set(), placed: new Set(), gone: [] };
+  const tactic = tacticIn(turn);
   for (const e of turn) {
+    if (tactic && e.flag !== undefined && e.kind !== "claim") marks.struck.add(e.flag);
     if ((e.kind === "play" || e.kind === "place") && e.card) marks.placed.add(`${e.flag}:${e.card}`);
     if ((e.kind === "redeploy" || e.kind === "deserter" || e.kind === "traitor") && e.target) {
       const other = e.by === "me" ? "opp" : "me";

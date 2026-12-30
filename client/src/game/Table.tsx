@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PHONE, useMedia } from "../lib/useMedia";
 import type { CardId, Deck, Flag, Side, View } from "../protocol";
-import { Card, cardName } from "./cards";
+import { Card, cardName, TACTICS } from "./cards";
 import type { Marks } from "./story";
 import type { Turn } from "./useTurn";
 
@@ -10,10 +10,14 @@ interface Props {
   turn?: Turn;
   /** What to point out, normally the opponent's latest turn. */
   marks?: Marks;
+  /** The Tactics card played in the turn that `marks` points out. */
+  tactic?: CardId | null;
+  /** Set for a moment when the opponent plays a Tactics card, to show it large. */
+  announced?: CardId | null;
 }
 
 /** The nine Flags with both sides' cards, and the two decks at either end of the line. */
-export function Table({ view, turn, marks }: Props) {
+export function Table({ view, turn, marks, tactic, announced }: Props) {
   const phone = useMedia(PHONE); // phones have no room at the ends; see `Decks`
   return (
     <section className="table" aria-label="Battle line">
@@ -22,7 +26,18 @@ export function Table({ view, turn, marks }: Props) {
         <FlagColumn key={i} index={i} flag={flag} turn={turn} marks={marks} />
       ))}
       {!phone && <DeckPile deck="tactics" view={view} turn={turn} />}
+      {!phone && tactic && <div className="tactic-note"><Tactic card={tactic} /></div>}
+      {announced && <div key={announced} className="announced" aria-hidden="true"><Tactic card={announced} /></div>}
     </section>
+  );
+}
+
+function Tactic({ card }: { card: CardId }) {
+  return (
+    <div className="tactic-card">
+      <Card card={card} />
+      <p><b>{TACTICS[card].name}</b> {TACTICS[card].text}</p>
+    </div>
   );
 }
 
@@ -52,6 +67,7 @@ function FlagColumn({
     (flag.needs === 4 || flag.mine.cards.length > 3 || flag.theirs.cards.length > 3) && "four",
     open && "open",
     open && over && "over",
+    marks?.struck.has(index) && "struck",
   ].filter(Boolean).join(" ");
   const markerClass = [
     "marker",

@@ -5,25 +5,41 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 };
 
+interface Keys {
+  moment: string;
+  next: string;
+  /** Escape. */
+  clear: () => void;
+  /** Left and right, unless they are needed to move the focus. */
+  step: (by: number) => void;
+  lookingBack: boolean;
+}
+
 /**
- * Play without a pointer. Arrow keys move to the nearest thing you can use in that direction, and
- * when an action removes the focused button, focus goes to `next`, the natural next choice.
+ * Left and right step through the game. Tab, up or down starts playing without a pointer: from
+ * then on all four arrows move to the nearest thing you can use in that direction, and when an
+ * action removes the focused button, focus goes to `next`, the natural next choice.
  */
-export function useKeys(root: RefObject<HTMLElement>, moment: string, next: string, clear: () => void) {
+export function useKeys(root: RefObject<HTMLElement>, { moment, next, clear, step, lookingBack }: Keys) {
   const keyboard = useRef(false);
 
   useEffect(() => {
     const onPointer = () => (keyboard.current = false);
     const onKey = (e: KeyboardEvent) => {
-      keyboard.current = true;
+      const sideways = e.key === "ArrowLeft" || e.key === "ArrowRight";
+      if (e.key === "Tab" || (ARROWS[e.key] && !sideways)) keyboard.current = true;
       if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") return clear();
-      const step = ARROWS[e.key];
-      if (!step || !root.current || e.altKey || e.ctrlKey || e.metaKey) return;
+      const direction = ARROWS[e.key];
+      if (!direction || !root.current || e.altKey || e.ctrlKey || e.metaKey) return;
       const from = document.activeElement;
+      if (sideways && (lookingBack || !keyboard.current || from?.closest(".history"))) {
+        e.preventDefault();
+        return step(direction[0]);
+      }
       const start = from && from !== document.body && root.current.contains(from) ? from : null;
       const target = start
-        ? nearest(root.current, start, step)
+        ? nearest(root.current, start, direction)
         : root.current.querySelector<HTMLElement>(next);
       if (!target) return;
       e.preventDefault();
@@ -35,7 +51,7 @@ export function useKeys(root: RefObject<HTMLElement>, moment: string, next: stri
       removeEventListener("keydown", onKey);
       removeEventListener("pointerdown", onPointer);
     };
-  }, [root, next, clear]);
+  }, [root, next, clear, step, lookingBack]);
 
   useEffect(() => {
     const lost = document.activeElement === document.body || document.activeElement?.matches(":disabled");
