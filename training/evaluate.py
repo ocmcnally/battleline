@@ -11,8 +11,9 @@ import numpy as np
 import torch
 
 from battleline.ai.heuristic import scores
+from battleline.engine import OVER
 from training.model import Actor
-from training.selfplay import VectorEnv
+from training.selfplay import Encoder, VectorEnv, advance, results
 
 
 class HeuristicPlayer:
@@ -63,24 +64,39 @@ class NetPlayer:
         return np.array([part.argmax() for part in np.split(logits, starts[1:])], np.int64)
 
 
-def play_match(a, b, games: int, seed: int = 0) -> float:
-    """Average score of ``a`` (win 1, draw ½), seats split evenly. Standard error ≈ ½/√games."""
-    env = VectorEnv(games, seed)
+def match(a, b, games: int, seed: int = 0) -> tuple[float, float]:
+    """Average score of ``a`` (win 1, draw ½) and its standard error.
+
+    Every deal is played twice with the seats swapped, which takes out much of the luck. The
+    error is computed over those pairs.
+    """
+    games += games % 2
+    states = VectorEnv(games, seed).states
+    states[1::2] = states[::2]
     seat_a = np.arange(games) % 2
-    result = np.full(games, np.nan)
-    while np.isnan(result).any():
-        batch = env.encode()
-        live = np.isnan(result)
-        choice = np.zeros(games, np.int64)
-        for player, mine in ((a, batch.turn == seat_a), (b, batch.turn != seat_a)):
-            rows = np.flatnonzero(mine & live)
+    result = np.empty(games)
+    encoder = Encoder(games)
+    live = np.arange(games)
+    while len(live):
+        batch = encoder.encode(states[live].view(np.recarray))
+        choice = np.empty(len(live), np.int64)
+        mine = batch.turn == seat_a[live]
+        for who, rows in ((a, np.flatnonzero(mine)), (b, np.flatnonzero(~mine))):
             if len(rows):
-                choice[rows] = player.choose(batch, rows)
-        reward, done = env.step(choice)
-        ended = np.flatnonzero(done.astype(bool) & live)
-        sign = np.where(batch.turn[ended] == seat_a[ended], 1.0, -1.0)
-        result[ended] = 0.5 + 0.5 * reward[ended] * sign
-    return float(result.mean())
+                choice[rows] = who.choose(batch, rows)
+        advance(states, live, batch.ids[np.arange(len(live)), choice])
+        ended = live[states.phase[live] == OVER]
+        if len(ended):
+            points = np.empty(len(ended))
+            results(states, ended, seat_a[ended], points)
+            result[ended] = 0.5 + 0.5 * points
+            live = live[states.phase[live] != OVER]
+    pairs = result.reshape(-1, 2).mean(1)
+    return float(pairs.mean()), float(pairs.std() / max(len(pairs) - 1, 1) ** 0.5)
+
+
+def play_match(a, b, games: int, seed: int = 0) -> float:
+    return match(a, b, games, seed)[0]
 
 
 def player(name: str):
@@ -95,8 +111,8 @@ def main():
     parser.add_argument("b")
     parser.add_argument("--games", type=int, default=2000)
     args = parser.parse_args()
-    score = play_match(player(args.a), player(args.b), args.games)
-    print(f"{args.a} scores {score:.1%} against {args.b} (±{0.98 / args.games**0.5:.1%})")
+    score, error = match(player(args.a), player(args.b), args.games)
+    print(f"{args.a} scores {score:.1%} against {args.b} (standard error {error:.1%})")
 
 
 if __name__ == "__main__":
