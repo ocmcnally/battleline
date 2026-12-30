@@ -291,7 +291,7 @@ class Room:
         out |= {
             "at": len(self.game.actions),
             "game_number": self.game_number,
-            "view": self.game.view(me),
+            "view": self.game.view(me, reveal=self.game.over),
             "events": [
                 {**e.seen_by(me), "by": "me" if e.player == me else "opp"} for e in self.game.events
             ],
@@ -353,15 +353,19 @@ class Room:
         self._notify()
 
     def history(self, me: int) -> dict:
-        """The table as ``me`` saw it before each turn so far, for looking back during a game."""
+        """The table as ``me`` saw it before each turn so far, for looking back.
+
+        The opponent's hands are included only once the game is over.
+        """
         current, number = self.game, self.game_number
+        reveal = current.over
         record, events = current.record(), list(current.events)
         game = Game(first=record["first"], advanced=record["advanced"], order=record["order"])
         actions = iter(record["actions"])
         frames, by = [], None
         for event in events:
             if event.player != by:
-                frames.append(game.view(me) | {"legal": []})
+                frames.append(game.view(me, reveal=reveal) | {"legal": []})
                 by = event.player
             action = next(actions, None)  # a resignation or a lost clock is not an action
             if action is not None:

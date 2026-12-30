@@ -43,7 +43,7 @@ export interface View {
   flags: Flag[];
   hand: CardId[];
   opp_hand: { troops: number; tactics: number };
-  /** Present only in replays. */
+  /** Present only once the game is over. */
   opp_cards?: CardId[];
   decks: Record<Deck, number>;
   known_top: Record<Deck, CardId[]>;

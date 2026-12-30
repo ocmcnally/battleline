@@ -213,24 +213,31 @@ def test_history_shows_only_what_the_player_saw(api):
         room.start()
         bots = [Bot("recruit", 1), Bot("recruit", 2)]
         seen, by = [[], []], None
-        while not room.game.over and len(room.game.actions) < 90:
+        while len(room.game.actions) < 60:
             turn = room.game.turn
             if turn != by:
                 for me in (0, 1):
                     seen[me].append(room.message(me)["view"] | {"legal": []})
                 by = turn
             await room.act(turn, bots[turn].choose(room.game), len(room.game.actions))
-        if not room.game.over:
-            await room.resign(1 - by)  # an entry of its own, after a turn that was cut short
-            for me in (0, 1):
-                seen[me].append(None)
+        assert not room.game.over
         for me in (0, 1):
             history = room.history(me)
             assert history["game_number"] == room.message(me)["game_number"]
-            frames = history["frames"]
-            assert len(frames) == len(seen[me])
-            assert all(b is None or a == b for a, b in zip(frames, seen[me], strict=True))
-            assert all("opp_cards" not in f for f in frames)
+            assert history["frames"] == seen[me]
+            assert all("opp_cards" not in frame for frame in history["frames"])
+            assert "opp_cards" not in room.message(me)["view"]
+
+        # Afterwards both hands are open. The resignation is an entry of its own, after a turn
+        # that may have been cut short.
+        await room.resign(1 - by)
+        for me in (0, 1):
+            frames = room.history(me)["frames"]
+            assert len(frames) == len(seen[me]) + 1
+            for frame, before in zip(frames, seen[me], strict=False):
+                assert frame == before | {"opp_cards": frame["opp_cards"]}
+            other = room.message(1 - me)["view"]
+            assert room.message(me)["view"]["opp_cards"] == other["hand"]
 
     asyncio.run(run())
 
