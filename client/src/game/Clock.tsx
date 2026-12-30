@@ -16,6 +16,6 @@ export function Clock({ ms, running }: { ms: number; running: boolean }) {
       ? (left / 1000).toFixed(1)
       : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   return (
-    <span className={`clock ${running ? "running" : ""} ${left < 20_000 ? "low" : ""}`}>{text}</span>
+    <span role="timer" className={`clock ${running ? "running" : ""} ${left < 20_000 ? "low" : ""}`}>{text}</span>
   );
 }

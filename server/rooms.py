@@ -25,8 +25,12 @@ log = logging.getLogger(__name__)
 
 WIN_POINTS = 5
 BOT_DELAY = (0.5, 1.1)  # seconds between a bot's actions, so they can be followed
+MAX_BOT_ROOMS = 5  # per player; older ones that nobody is watching are dropped
+OWNER_AWAY = 60  # seconds a table stays on offer after its owner's connection drops
 KEEP_FINISHED = 15 * 60
 KEEP_ABANDONED = 2 * 60 * 60
+
+settlements: set[asyncio.Task] = set()  # rating updates under way; these outlive their room
 
 
 @dataclass(frozen=True)
@@ -53,10 +57,19 @@ class Terms:
 
 
 @dataclass
+class Feed:
+    """One connection's outgoing states, sent by its own task so that nobody waits for it."""
+
+    changed: asyncio.Event
+    task: asyncio.Task | None = None
+
+
+@dataclass
 class Seat:
     user: User
     bot: Bot | None = None
-    sockets: set[WebSocket] = field(default_factory=set)
+    sockets: dict[WebSocket, Feed] = field(default_factory=dict)
+    last_seen: float = field(default_factory=time.monotonic)
     points: int = 0
     remaining_ms: float = 0.0
     wants_rematch: bool = False
@@ -80,6 +93,7 @@ class Room:
         self._turn_began = 0.0
         self._tasks: set[asyncio.Task] = set()
         self._clock: asyncio.TimerHandle | None = None
+        self._closed = False
 
     # ── Lifecycle ────────────────────────────────────────────────────────────
 
@@ -109,6 +123,8 @@ class Room:
         self._after_action()
 
     def close(self) -> None:
+        self._closed = True
+        self._notify()
         if self._clock:
             self._clock.cancel()
         for task in self._tasks:
@@ -141,9 +157,12 @@ class Room:
 
     async def resign(self, seat: int) -> None:
         game = self._running()
-        self._stop_clock(game.turn)
-        game.forfeit(seat, "resign")
-        self._after_action()
+        if self._out_of_time():
+            self._flag_fall()
+        else:
+            self._stop_clock(game.turn)
+            game.forfeit(seat, "resign")
+            self._after_action()
         await self.broadcast()
 
     async def rematch(self, seat: int) -> None:
@@ -175,7 +194,10 @@ class Room:
         for i, seat in enumerate(self.seats):
             seat.points += WIN_POINTS if i == winner else self.game.flags_won(i)
         if self.terms.rated and self.terms.category:
-            self._spawn(self._settle(self.game))
+            task = asyncio.get_running_loop().create_task(self._settle(self.game))
+            settlements.add(task)
+            task.add_done_callback(settlements.discard)
+            task.add_done_callback(self._reap)
 
     async def _settle(self, game: Game) -> None:
         ids = [s.user.id for s in self.seats]
@@ -229,9 +251,13 @@ class Room:
             self._clock = loop.call_later(max(0, wait), self._time_up, self.game)
 
     def _time_up(self, game: Game) -> None:
-        if self.game is game and not game.over and self._out_of_time():
+        if self.game is not game or game.over:
+            return
+        if self._out_of_time():
             self._flag_fall()
             self._spawn(self.broadcast())
+        else:
+            self._arm_clock()  # uvloop rounds to milliseconds, so a timer can fire a little early
 
     def _flag_fall(self) -> None:
         seat = self.game.turn
@@ -281,27 +307,58 @@ class Room:
             left[self.game.turn] = max(0, left[self.game.turn] - self._elapsed_ms())
         return {"me": round(left[me]), "opp": round(left[1 - me])}
 
+    async def enter(self, me: int, socket: WebSocket) -> None:
+        feed = self.seats[me].sockets[socket] = Feed(asyncio.Event())
+        feed.task = asyncio.get_running_loop().create_task(self._feed(me, socket, feed.changed))
+        feed.task.add_done_callback(self._reap)
+        await self.broadcast()
+
+    async def leave(self, me: int, socket: WebSocket) -> None:
+        seat = self.seats[me]
+        feed = seat.sockets.pop(socket, None)
+        if feed is None:
+            return
+        feed.task.cancel()
+        if not seat.sockets:
+            seat.last_seen = time.monotonic()
+            seat.wants_rematch = False  # or a new game could start against an empty chair
+        await self.broadcast()
+
+    async def _feed(self, me: int, socket: WebSocket, changed: asyncio.Event) -> None:
+        """Send the newest state after every change. A slow connection skips the ones between."""
+        while True:
+            await changed.wait()
+            changed.clear()
+            closing = self._closed
+            gone = {"type": "gone", "message": "That game no longer exists."}
+            message = gone if closing else self.message(me)
+            try:
+                await socket.send_json(message)
+                if closing:
+                    await socket.close()
+                    return
+            except Exception:
+                return  # the connection dropped; its own handler cleans up
+
+    def _notify(self) -> None:
+        for seat in self.seats:
+            for feed in seat.sockets.values():
+                feed.changed.set()
+
     async def broadcast(self) -> None:
-        for i, seat in enumerate(self.seats):
-            if not seat.sockets:
-                continue
-            message = self.message(i)
-            for socket in list(seat.sockets):
-                try:
-                    await socket.send_json(message)
-                except Exception:  # the socket's own handler cleans up after a dropped connection
-                    seat.sockets.discard(socket)
+        self._notify()
 
     def replay(self, me: int) -> dict:
         """Every position of the finished game, with both hands face up."""
-        record = self.game.record()
+        finished = self.game  # a rematch may replace it while this runs in a worker thread
+        record = finished.record()
         game = Game(first=record["first"], advanced=record["advanced"], order=record["order"])
         frames = [game.view(me, reveal=True)]
         for action in record["actions"]:
             game.play(game.turn, action)
             frames.append(game.view(me, reveal=True))
         events = [
-            {**e.seen_by(None), "by": "me" if e.player == me else "opp"} for e in self.game.events
+            {**e.seen_by(None), "by": "me" if e.player == me else "opp"} for e in finished.events
         ]
         for frame in frames:
             frame["legal"] = []
@@ -321,6 +378,10 @@ class Lobby:
     def open_with_bot(self, creator: User, terms: Terms, level: str) -> Room:
         if level not in LEVELS:
             raise ValueError("Unknown opponent.")
+        old = [r for r in self.rooms.values() if r.seat_of(creator.id) == 0 and r.seats[-1].bot]
+        for room in old[: max(0, len(old) + 1 - MAX_BOT_ROOMS)]:
+            if not room.seats[0].sockets:
+                self.remove(room)
         room = self.open(creator, terms)
         room.add_bot(level)
         room.start()
@@ -345,8 +406,15 @@ class Lobby:
         self.rooms.pop(room.id, None)
 
     def waiting(self) -> list[Room]:
+        """Tables on offer. One whose owner is away can still be joined through its link."""
+        recent = time.monotonic() - OWNER_AWAY
         return sorted(
-            (r for r in self.rooms.values() if r.status == "waiting"), key=lambda r: r.created
+            (
+                r
+                for r in self.rooms.values()
+                if r.status == "waiting" and (r.seats[0].sockets or r.seats[0].last_seen > recent)
+            ),
+            key=lambda r: r.created,
         )
 
     def active_for(self, user_id: str) -> Room | None:

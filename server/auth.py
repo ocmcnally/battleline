@@ -24,6 +24,10 @@ class AuthError(Exception):
     pass
 
 
+class AuthUnavailable(Exception):
+    """The sign-in service did not answer. Worth trying again, unlike a refused token."""
+
+
 @dataclass(frozen=True)
 class User:
     id: str
@@ -48,6 +52,8 @@ async def identify(token: str, guest_name: str | None = None) -> User:
         return User(f"guest-{digest}", clean_name(guest_name, "Guest"), True)
     if not token or not config.ACCOUNTS_ENABLED:
         raise AuthError("Please sign in.")
+    if not (token.isascii() and token.isprintable()):  # it could not be sent as a header
+        raise AuthError("Invalid token.")
     async with httpx.AsyncClient(timeout=8) as client:
         user_id = await _verify(client, token)
         name = await _display_name(client, user_id)
@@ -65,7 +71,9 @@ async def _verify(client: httpx.AsyncClient, token: str) -> str:
             headers={"apikey": config.SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {token}"},
         )
     except httpx.HTTPError as error:
-        raise AuthError("Could not reach the sign-in service.") from error
+        raise AuthUnavailable("Could not reach the sign-in service.") from error
+    if reply.status_code == 429 or reply.status_code >= 500:
+        raise AuthUnavailable("The sign-in service is not answering. Please try again.")
     if reply.status_code != 200:
         raise AuthError("Your session has expired. Please sign in again.")
     for old in [k for k, (expiry, _) in _cache.items() if expiry <= now]:

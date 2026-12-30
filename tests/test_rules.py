@@ -334,3 +334,36 @@ def test_views_hide_what_the_opponent_drew(table):
     table.do("play", card="red-1", flag=0)
     drawn = table.do("draw", deck="troops")
     assert "card" in drawn.seen_by(0) and "card" not in drawn.seen_by(1)
+
+
+# ── Nobody can move ──────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def last_flag(table):
+    """One Flag left. Seat 1 is full there but can't prove it; seat 0 holds only Tactics cards."""
+    table.s.claimed[:] = (1, 1, 0, 0, 1, 1, 0, 0, e.NOBODY)
+    table.lay(0, 8, "orange-10")
+    table.lay(1, 8, "red-1", "blue-2", "green-5")
+    table.hand(0, "mud")
+    table.hand(1, "yellow-1")
+    table.deck("troops")
+    table.deck("tactics")
+    return table
+
+
+def test_passing_with_a_playable_tactic_does_not_end_the_game(last_flag):
+    last_flag.do("pass")  # allowed: "he may pass or play a Tactics card"
+    last_flag.do("pass")
+    assert not last_flag.game.over
+    last_flag.do("play", card="mud", flag=8)
+    assert last_flag.legal("play", card="yellow-1", flag=8)  # and it was worth waiting
+
+
+def test_dead_draw_when_neither_player_can_ever_do_anything(last_flag):
+    last_flag.s.tactics_played[:] = (1, 0)
+    last_flag.do("pass")
+    assert not last_flag.game.over
+    last_flag.do("pass")
+    assert last_flag.game.over and last_flag.game.winner is None
+    assert last_flag.game.view(0)["drawn_game"]
