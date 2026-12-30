@@ -11,13 +11,13 @@ import pytest
 pytest.importorskip("fastapi")
 
 import httpx  # noqa: E402
-from test_server import ANN, BOB, api, hello, state  # noqa: E402, F401
 
 from battleline import Game  # noqa: E402
 from server import auth, bots, computer, config, games, main, ratings, rooms, storage  # noqa: E402
 from server.auth import User  # noqa: E402
 from server.estimate import NEWCOMER, fit  # noqa: E402
 from server.glicko2 import update  # noqa: E402
+from tests.test_server import ANN, BOB, api, hello, state  # noqa: E402, F401
 
 GUEST = User("guest-1", "Ann", True)
 GENERAL = bots.identity("general")

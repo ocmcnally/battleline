@@ -1,6 +1,7 @@
 """Measure how far apart the computer players are, by letting them play each other.
 
     python -m training.rate_bots --games 2000
+    python -m training.rate_bots --level general    # only one that changed
 
 Every pair plays each deal twice with the seats swapped. The results give relative ratings only:
 they become numbers on a scale by calling the anchor 1200, which is a choice, not a finding.
@@ -52,12 +53,8 @@ def job(work: tuple[str, str, int]) -> tuple[str, str, float, int]:
     return a, b, score, 2 * DEALS_PER_JOB
 
 
-def measure(games: int, workers: int, seed: int) -> list[tuple[str, str, float, int]]:
-    jobs = [
-        (a, b, seed + i)
-        for i in range(-(-games // (2 * DEALS_PER_JOB)))
-        for a, b in itertools.combinations(LEVELS, 2)
-    ]
+def measure(pairs, games: int, workers: int, seed: int) -> list[tuple[str, str, float, int]]:
+    jobs = [(a, b, seed + i) for i in range(-(-games // (2 * DEALS_PER_JOB))) for a, b in pairs]
     os.environ |= dict.fromkeys(ONE_THREAD, "1")  # the workers inherit it before loading numpy
     total: dict[tuple[str, str], list] = {}
     began = time.monotonic()
@@ -71,10 +68,14 @@ def measure(games: int, workers: int, seed: int) -> list[tuple[str, str, float, 
     return [(a, b, score, n) for (a, b), (score, n) in total.items()]
 
 
-def save(ratings: dict[str, dict], anchor: str) -> None:
-    """Add to the file. Older bots stay in it for as long as the scale has the same anchor."""
+def saved(anchor: str) -> dict[str, dict]:
+    """Earlier measurements, which hold for as long as the scale has the same anchor."""
     old = json.loads(MEASURED.read_text()) if MEASURED.exists() else {}
-    bots = old["bots"] if old.get("anchor") == anchor else {}
+    return old["bots"] if old.get("anchor") == anchor else {}
+
+
+def save(ratings: dict[str, dict], anchor: str) -> None:
+    bots = saved(anchor)
     for name, new in ratings.items():
         if name not in bots or new["games"] >= bots[name]["games"]:
             bots[name] = new
@@ -84,13 +85,20 @@ def save(ratings: dict[str, dict], anchor: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--games", type=int, default=1000, help="for each pair of bots")
+    parser.add_argument("--level", choices=LEVELS, help="measure this one against the others only")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--dry-run", action="store_true", help="print the ratings, save nothing")
     args = parser.parse_args()
 
-    results = measure(args.games, args.workers, args.seed)
-    priors = {level: (ANCHOR_RATING, 0) if level == ANCHOR else UNKNOWN for level in LEVELS}
+    pairs = [p for p in itertools.combinations(LEVELS, 2) if args.level in (None, *p)]
+    results = measure(pairs, args.games, args.workers, args.seed)
+    known = saved(identity(ANCHOR)) if args.level else {}
+    priors = {}
+    for level in LEVELS:
+        old = known.get(identity(level)) if level != args.level else None
+        priors[level] = (old["rating"], old["error"]) if old else UNKNOWN
+    priors[ANCHOR] = (ANCHOR_RATING, 0)
     fitted = fit(results, priors)
 
     print()
@@ -102,6 +110,8 @@ def main() -> None:
     print(f"\n{ANCHOR} is {ANCHOR_RATING} by definition. The others, relative to it (95% range):")
     ratings = {}
     for level, (rating, error) in fitted.items():
+        if args.level not in (None, level):
+            continue
         played = sum(n for a, b, _, n in results if level in (a, b))
         ratings[identity(level)] = {
             "rating": round(rating), "error": round(error, 1), "games": played,
