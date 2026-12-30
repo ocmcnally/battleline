@@ -362,11 +362,17 @@ def _has_won(s, player):
 
 @njit(cache=True)
 def _deadlocked(s):
-    """Both players just passed. Is there nothing left to draw and no Flag either could claim?"""
-    if _can_draw(s):
-        return False
-    found = np.empty(N_FLAGS, dtype=np.int8)
-    return claimable(s, 0, found) + claimable(s, 1, found) == 0
+    """Both players just passed. Is passing all that either of them can ever do?
+
+    Someone who passes while holding a Tactics card they may play has not ended the game.
+    """
+    mask = np.empty(N_ACTIONS, dtype=np.int8)
+    stuck = True
+    for _ in range(2):
+        if _can_draw(s) or legal_mask(s, mask) > 1:
+            stuck = False
+        s.turn = 1 - s.turn
+    return stuck
 
 
 @njit(cache=True)

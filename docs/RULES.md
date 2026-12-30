@@ -22,15 +22,25 @@ The engine follows the GMT Games rulebook (© 2000, Reiner Knizia). All of it is
 
 ## Where the rulebook is silent
 
-These are our readings. Each is one small place in the engine if you prefer another ruling.
+These are our readings. Each is one small place in the engine if you prefer another ruling. Only the
+row marked **confirmed** has been settled by the project owner; the others are still open.
+
+"Medieval" is GMT's later rulebook for the same game, [Battle Line: Medieval](https://gmtwebsiteassets.s3.us-west-2.amazonaws.com/nnbl/Battle+Line+Medieval_rule+book_WEB.pdf)
+(© 2026). It repeats most of the text word for word, so its changes hint at what was meant.
 
 | Situation | What we do | Why |
 | --- | --- | --- |
-| Deserter or Redeploy on Fog or Mud | Allowed, on cards lying on the matching player's side | The cards say "any one Troop **or Tactics** card … next to an unclaimed Flag" |
-| Mud leaves a Flag where a side has four cards | All four stay; the best three count | No rule tells anyone to discard |
+| Deserter or Redeploy on Fog or Mud | Allowed, on cards lying on the matching player's side | The cards say "any one Troop **or Tactics** card … next to an unclaimed Flag". Against it: of Fog and Mud the rulebook also says "Once played, the Tactics cards stay in their position until the end of the game". Medieval drops that sentence |
+| Mud leaves a Flag where a side has four cards | All four stay; the best three count | **Confirmed by the project owner.** No rule tells anyone to discard |
+| Tie at a Flag that Mud has left | Whoever most recently added a card there loses it, even if that card is the spare fourth or has since been removed | "The player who played … the last card into the formations loses the Flag" |
 | Fog and Mud on one Flag | Both apply: highest total of four cards | Neither card excludes the other |
 | Your Leader was removed; may you play the other? | No | "A second Leader remains unplayable … until the end of the game" |
 | Scout with fewer than three cards left in the decks | Not playable | It must draw "a total of three cards" |
 | Scout: choosing decks | One card at a time, seeing each | Cards are physically drawn one by one |
-| Claiming before playing a card | Allowed | "On his turn and before drawing his card" |
-| Both players pass, nothing to draw, no Flag claimable | Dead draw | The game could never end |
+| Claiming after Scout | Allowed | "Before drawing his card" means the draw that ends a turn; Scout's draws are its effect |
+| Deserter, Traitor or Redeploy with nothing to act on | Not playable; Traitor also needs an empty slot of your own | Each describes choosing a card and moving it. "May choose" could also be read as optional |
+| Discards as proof | They count | They lie face up and "must be clearly visible" |
+| Your opponent visibly can't get another Troop card (none in hand, Troop deck empty) | Not accepted as proof | The proof must hold "regardless of what Troop cards the opponent might play" |
+| Neither player can ever do anything but pass | Dead draw: each scores one per Flag, and chance decides who starts the next game | The game could never end. No published ruling was found |
+
+Passing while holding a playable Tactics card never ends the game: "he may pass or play a Tactics card".

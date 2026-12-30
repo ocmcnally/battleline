@@ -24,13 +24,14 @@ from pydantic import BaseModel, Field
 from battleline import IllegalAction
 
 from . import config, ratings
-from .auth import AuthError, User, identify
-from .rooms import Lobby, Room, Terms
+from .auth import AuthError, AuthUnavailable, User, identify
+from .rooms import Lobby, Room, Terms, settlements
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("battleline")
 
 HELLO_TIMEOUT = 10
+SETTLE_TIMEOUT = 20  # how long a stopping server waits for rating updates
 CLIENT = Path(__file__).parent.parent / "client" / "dist"
 
 lobby = Lobby()
@@ -49,6 +50,8 @@ async def lifespan(_app: FastAPI):
     task.cancel()
     for room in list(lobby.rooms.values()):
         lobby.remove(room)
+    if settlements:
+        await asyncio.wait(settlements, timeout=SETTLE_TIMEOUT)
 
 
 app = FastAPI(title="Battle Line", lifespan=lifespan)
@@ -69,6 +72,8 @@ async def current_user(
         return await identify(authorization.removeprefix("Bearer ").strip(), x_guest_name)
     except AuthError as error:
         raise HTTPException(401, str(error)) from error
+    except AuthUnavailable as error:
+        raise HTTPException(503, str(error)) from error
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
@@ -172,49 +177,87 @@ async def replay(room_id: str, user: CurrentUser) -> dict:
     return await asyncio.to_thread(room.replay, seat)
 
 
+class BadMessage(Exception):
+    pass
+
+
+async def _receive(socket: WebSocket) -> dict:
+    try:
+        message = await socket.receive_json()
+    except (ValueError, KeyError, TypeError, RecursionError) as error:
+        raise BadMessage from error
+    if not isinstance(message, dict):
+        raise BadMessage
+    return message
+
+
 @app.websocket("/ws/{room_id}")
 async def play(socket: WebSocket, room_id: str) -> None:
     await socket.accept()
     room = seat = None
     try:
-        hello = await asyncio.wait_for(socket.receive_json(), HELLO_TIMEOUT)
-        user = await identify(str(hello.get("token", "")), hello.get("name"))
+        hello = await asyncio.wait_for(_receive(socket), HELLO_TIMEOUT)
+        name = hello.get("name")
+        user = await identify(str(hello.get("token", "")), name if isinstance(name, str) else None)
         room = lobby.rooms.get(room_id)
         seat = room.seat_of(user.id) if room else None
         if seat is None:
-            await socket.send_json({"type": "gone", "message": "That game no longer exists."})
-            await socket.close()
+            await _dismiss(socket, "That game no longer exists.")
             return
         if user.guest:
             room.seats[seat].user = user  # headers are ASCII only, so this name may be fuller
-        room.seats[seat].sockets.add(socket)
-        await room.broadcast()
+        await room.enter(seat, socket)
         while True:
-            await _handle(socket, room, seat, await socket.receive_json())
-    except (AuthError, TimeoutError) as error:
-        await socket.send_json({"type": "gone", "message": str(error) or "Timed out."})
-        await socket.close()
-    except (WebSocketDisconnect, ValueError, AttributeError):
-        pass  # closed, or sent something that is not one of our messages
+            await _handle(socket, room, seat, await _receive(socket))
+    except AuthError as error:
+        await _dismiss(socket, str(error))
+    except (asyncio.TimeoutError, AuthUnavailable, BadMessage):
+        await _close(socket)  # without "gone", so that a client on a bad connection tries again
+    except WebSocketDisconnect:
+        pass
     finally:
         if room and seat is not None:
-            room.seats[seat].sockets.discard(socket)
-            await room.broadcast()
+            await room.leave(seat, socket)
+
+
+async def _dismiss(socket: WebSocket, message: str) -> None:
+    """Tell the client not to come back."""
+    with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+        await socket.send_json({"type": "gone", "message": message})
+    await _close(socket)
+
+
+async def _close(socket: WebSocket) -> None:
+    with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+        await socket.close()
 
 
 async def _handle(socket: WebSocket, room: Room, seat: int, message: dict) -> None:
     kind = message.get("type")
+    if kind == "act":
+        try:
+            action, at = int(message["id"]), int(message["at"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            await _reply(socket, {"type": "error", "message": "That move was not understood."})
+            return
     try:
         if kind == "act":
-            await room.act(seat, int(message["id"]), int(message["at"]))
+            await room.act(seat, action, at)
         elif kind == "resign":
             await room.resign(seat)
         elif kind == "rematch":
             await room.rematch(seat)
         elif kind == "ping":
-            await socket.send_json({"type": "pong"})
-    except (IllegalAction, KeyError, TypeError) as error:
-        await socket.send_json({"type": "error", "message": str(error)})
+            await _reply(socket, {"type": "pong"})
+    except IllegalAction as error:
+        await _reply(socket, {"type": "error", "message": str(error)})
+
+
+async def _reply(socket: WebSocket, message: dict) -> None:
+    try:
+        await socket.send_json(message)
+    except RuntimeError as error:  # closed from this side in the meantime
+        raise WebSocketDisconnect from error
 
 
 if CLIENT.is_dir():
