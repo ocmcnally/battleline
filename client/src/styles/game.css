@@ -157,12 +157,12 @@
 .claimed-me :is(.cloth, .pole), .claimed-opp :is(.cloth, .pole) { fill: var(--ink); }
 .claimed-me .pennant-art text, .claimed-opp .pennant-art text { fill: #fff; }
 .claimed-me .marker, .claimed-opp .marker { padding: 4px 0; }
-/* The beaten side fades but stays readable: its cards are evidence for other claims. */
-.claimed-me .side.opp .face, .claimed-opp .side.me .face {
-  --on: var(--ink);
-  background: color-mix(in srgb, var(--c) 28%, #cdd6d6);
-}
-.claimed-me .side.opp .figure, .claimed-opp .side.me .figure { opacity: 0.35; }
+/*
+ * A settled Flag's cards keep their color, because players scan them for what has been played. The
+ * beaten side is only a shade lighter; the Flag standing beyond the other side shows who won.
+ */
+.claimed-me .side.opp .face, .claimed-opp .side.me .face { background: color-mix(in srgb, var(--c) 85%, #cdd6d6); }
+.claimed-me .figure, .claimed-opp .figure { opacity: 0.4; }
 
 .environment { position: absolute; z-index: 4; left: 2px; right: 2px; display: flex; gap: 2px; height: var(--cover); }
 .environment.opp { top: 0; }
