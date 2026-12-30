@@ -1,0 +1,20 @@
+{
+  "anchor": "recruit-682735fb",
+  "bots": {
+    "recruit-682735fb": {
+      "rating": 1200,
+      "error": 0.0,
+      "games": 6000
+    },
+    "veteran-767646b7": {
+      "rating": 1801,
+      "error": 13.5,
+      "games": 6000
+    },
+    "general-6d495a8b": {
+      "rating": 1805,
+      "error": 13.5,
+      "games": 6000
+    }
+  }
+}
