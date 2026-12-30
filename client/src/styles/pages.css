@@ -1,0 +1,74 @@
+.home, .page { max-width: 64rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3rem) clamp(1rem, 4vw, 2rem) 4rem; }
+.page { max-width: 42rem; }
+.page > * + * { margin-top: 1rem; }
+.page h2 { margin-top: 2.2rem; }
+.page ol { padding-left: 1.3rem; }
+.page li + li { margin-top: 0.35rem; }
+.lead { font-size: 1.25rem; }
+.back-link { display: inline-block; }
+
+.masthead { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1rem 2rem; margin-bottom: 2.2rem; }
+.masthead h1 { font-size: clamp(2.6rem, 8vw, 4.6rem); font-stretch: 68%; letter-spacing: -0.02em; }
+.masthead p { font-size: 1.1rem; }
+.masthead nav { display: flex; gap: 1.2rem; align-self: start; }
+.hero-cards { --card-w: clamp(50px, 9vw, 84px); display: flex; }
+.hero-cards .card-name { display: none; }
+.hero-cards .card + .card { margin-left: calc(var(--card-w) * -0.55); }
+
+.banner { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; padding: 0.8rem 1rem; background: var(--paper); border-left: 5px solid var(--ink); font-weight: 600; }
+.banner.error { border-color: var(--alarm); }
+
+.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem 3.5rem; }
+.columns > section > * + * { margin-top: 1rem; }
+.choice { display: block; width: 100%; padding: 0.9rem 1.1rem; border: 0; border-radius: 3px; background: var(--ink); color: #fff; text-align: left; cursor: pointer; }
+.choice + .choice { margin-top: 0.5rem; }
+.choice:hover:not(:disabled) { background: #33464f; }
+.choice strong { display: block; font-size: 1.35rem; font-stretch: 82%; font-weight: 750; line-height: 1.25; }
+.choice span { color: #c9d5d9; }
+
+.field { display: grid; gap: 0.25rem; font-weight: 600; }
+.field input, .copy input { width: 100%; padding: 0.55rem 0.7rem; border: 2px solid var(--ink-soft); border-radius: 3px; background: #fff; font-weight: 400; }
+legend { padding: 0; margin-bottom: 0.25rem; font-weight: 600; }
+.segments { display: flex; flex-wrap: wrap; }
+.segments button { min-width: 3rem; margin-right: -2px; padding: 0.5rem 0.8rem; border: 2px solid var(--ink); background: transparent; font-weight: 600; cursor: pointer; }
+.segments button::first-letter { text-transform: uppercase; }
+.segments button:first-child { border-radius: 3px 0 0 3px; }
+.segments button:last-child { border-radius: 0 3px 3px 0; }
+.segments button:hover { background: rgb(28 42 49 / 0.1); }
+.segments button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+.check { display: flex; align-items: flex-start; gap: 0.6rem; font-weight: 600; cursor: pointer; }
+.check input { width: 1.15rem; height: 1.15rem; margin-top: 0.15rem; accent-color: var(--ink); }
+.check small { display: block; font-weight: 400; color: var(--ink-soft); }
+.advanced { margin-top: 2rem; padding-top: 1.2rem; border-top: 2px solid var(--line); }
+
+.tables { list-style: none; }
+.tables li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.tables small { display: block; color: var(--ink-soft); }
+.tables .button { padding: 0.35rem 0.9rem; }
+
+.notice { display: grid; place-content: center; justify-items: start; gap: 1rem; min-height: 100dvh; max-width: 36rem; margin: 0 auto; padding: 1.5rem; }
+.copy { display: flex; gap: 0.5rem; align-items: end; width: 100%; }
+.copy .field { flex: 1; }
+.copy .button { white-space: nowrap; }
+
+.ranking { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ranking th { text-align: left; font-weight: 600; color: var(--ink-soft); }
+.ranking td { padding: 0.45rem 0; border-top: 1px solid var(--line); text-transform: capitalize; }
+.ranking td:nth-child(2) { text-transform: none; }
+.provisional { color: var(--ink-soft); }
+
+.formations { list-style: none; }
+.formations li { display: flex; align-items: center; gap: 1.2rem; }
+.formations strong { display: block; font-size: 1.1rem; }
+.sample { --card-w: 46px; display: flex; gap: 4px; }
+.sample .card-name { display: none; }
+.tactics-list { --card-w: 58px; display: grid; gap: 0.9rem; }
+.tactics-list > div { display: flex; gap: 1.1rem; align-items: center; }
+.tactics-list dt { font-weight: 700; }
+
+@media (max-width: 760px) {
+  .masthead { grid-template-columns: auto 1fr; }
+  .masthead nav { grid-column: 1 / -1; }
+  .columns { grid-template-columns: 1fr; }
+}

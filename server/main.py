@@ -185,6 +185,8 @@ async def play(socket: WebSocket, room_id: str) -> None:
             await socket.send_json({"type": "gone", "message": "That game no longer exists."})
             await socket.close()
             return
+        if user.guest:
+            room.seats[seat].user = user  # headers are ASCII only, so this name may be fuller
         room.seats[seat].sockets.add(socket)
         await room.broadcast()
         while True:

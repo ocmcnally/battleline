@@ -1,0 +1,68 @@
+.card {
+  --w: var(--card-w, 72px);
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--w);
+  height: calc(var(--w) * 1.42);
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+button.card { cursor: pointer; }
+
+.face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: calc(var(--w) * 0.07);
+  box-shadow: 0 0 0 1px rgb(28 42 49 / 0.45), 0 1px 3px rgb(28 42 49 / 0.35);
+  color: #fff;
+}
+.face.red { background: var(--red); }
+.face.orange { background: var(--orange); color: var(--ink); }
+.face.yellow { background: var(--yellow); color: var(--ink); }
+.face.green { background: var(--green); }
+.face.blue { background: var(--blue); }
+.face.purple { background: var(--purple); }
+.face.tactic { background: #fff; color: var(--ink); }
+
+.value {
+  position: absolute;
+  top: calc(var(--w) * 0.04);
+  left: calc(var(--w) * 0.09);
+  font-size: calc(var(--w) * 0.42);
+  font-stretch: 72%;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.tactic .value svg { display: block; width: calc(var(--w) * 0.38); height: calc(var(--w) * 0.38); }
+
+.emblem {
+  position: absolute;
+  right: calc(var(--w) * 0.08);
+  top: calc(var(--w) * 0.09);
+  width: calc(var(--w) * 0.27);
+}
+.card-name {
+  position: absolute;
+  left: calc(var(--w) * 0.09);
+  right: calc(var(--w) * 0.05);
+  bottom: calc(var(--w) * 0.08);
+  font-size: calc(var(--w) * 0.145);
+  font-stretch: 75%;
+  font-weight: 600;
+  line-height: 1.05;
+}
+
+.card.dim .face { filter: saturate(0.35) brightness(0.92); }
+.card.glow .face { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--act); cursor: pointer; }
+.card.selected .face { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink); }
+.card.fresh { animation: land 0.32s ease-out; }
+.card.fresh .face { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--ink); }
+
+@keyframes land {
+  from { transform: translateY(-26px) scale(1.06); opacity: 0; }
+}

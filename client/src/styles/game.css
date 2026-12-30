@@ -1,0 +1,246 @@
+.game {
+  /* The rows add up to about 8.9 card widths plus 220px of text, and must fit the window. */
+  --card-w: clamp(34px, min(7.9vw, calc((100dvh - 220px) / 8.9)), 98px);
+  --card-h: calc(var(--card-w) * 1.42);
+  --strip: calc(var(--card-w) * 0.5);
+  --side-h: calc(var(--card-h) + var(--strip) * 2 + 1.9rem);
+  --band: calc(var(--card-w) * 0.98);
+  --crest: calc(var(--card-w) * 0.72); /* room beyond the cards for a claimed Flag */
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100dvh;
+  background: linear-gradient(var(--north) 0 50%, var(--south) 50%);
+  overflow-x: clip;
+}
+
+/* ── The line ── */
+.table {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(calc(var(--card-w) * 1.15), 1fr) repeat(9, calc(var(--card-w) * 1.12)) minmax(calc(var(--card-w) * 1.15), 1fr);
+  align-content: center;
+  justify-content: center;
+  isolation: isolate;
+  /* Each side keeps its own ground however the rows above and below are sized. */
+  background: linear-gradient(var(--north) 0 50%, var(--south) 50%);
+}
+.table::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(50% - var(--band) / 2) 0 auto;
+  height: var(--band);
+  background: var(--ink);
+}
+
+.flag-column {
+  display: grid;
+  grid-template-rows: var(--side-h) var(--band) var(--side-h);
+  padding: var(--crest) 0;
+  justify-items: center;
+}
+.flag-column.open { cursor: pointer; }
+.flag-column.open .side.me { background: rgb(11 107 203 / 0.13); box-shadow: inset 0 0 0 2px var(--act); }
+.flag-column.open:hover .side.me, .flag-column.over .side.me { background: rgb(11 107 203 / 0.32); }
+
+.side { display: flex; flex-direction: column; align-items: center; width: calc(100% - 4px); }
+.side.opp { justify-content: flex-end; padding-bottom: 5px; }
+.side.me { padding-top: 5px; }
+.stack { display: flex; flex-direction: column; }
+.stack .card + .card { margin-top: calc(var(--strip) - var(--card-h)); }
+.flag-column.four .stack .card + .card { margin-top: calc(var(--strip) * 0.74 - var(--card-h)); }
+
+.formation {
+  min-height: 1.3rem;
+  font-size: clamp(0.62rem, calc(var(--card-w) * 0.155), 0.82rem);
+  font-stretch: 75%;
+  font-weight: 600;
+  line-height: 1.3rem;
+  white-space: nowrap;
+}
+.formation b { font-weight: 800; }
+
+/* ── Flags ── */
+.marker { position: relative; display: grid; place-items: center; width: 100%; color: #fff; }
+.pennant {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  transition: transform 0.55s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+.pennant:not(:disabled) { cursor: pointer; }
+.pennant svg { width: calc(var(--card-w) * 0.5); overflow: visible; }
+.pole { fill: #8fa1a8; }
+.cloth { fill: #fff; }
+.flag-number {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #a9b9bf;
+}
+.pennant.claimable { animation: wave 1.1s ease-in-out infinite alternate; }
+.pennant.claimable .cloth { fill: var(--yellow); }
+.claim-label {
+  position: absolute;
+  bottom: 3px;
+  padding: 0 0.35em;
+  border-radius: 2px;
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: clamp(0.62rem, calc(var(--card-w) * 0.17), 0.85rem);
+  font-stretch: 80%;
+  font-weight: 800;
+}
+@keyframes wave { to { transform: translateY(-4px); } }
+
+/* A claimed Flag leaves the line and stands beyond the winner's cards. */
+.claimed-me .pennant { transform: translateY(calc(var(--side-h) + (var(--band) + var(--crest)) / 2)); }
+.claimed-opp .pennant { transform: translateY(calc((var(--side-h) + (var(--band) + var(--crest)) / 2) * -1)); }
+.claimed-me .cloth, .claimed-opp .cloth { stroke: var(--ink); stroke-width: 2.5; }
+.claimed-me .pole, .claimed-opp .pole { fill: var(--ink); }
+.claimed-me .side.opp .face, .claimed-opp .side.me .face { filter: saturate(0.22) brightness(1.12) contrast(0.7); }
+
+.environment { position: absolute; z-index: 4; display: flex; gap: 2px; }
+.environment.opp { top: -0.55rem; }
+.environment.me { bottom: -0.55rem; }
+.env {
+  padding: 0 0.4em;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: #fff;
+  color: var(--ink);
+  font-size: clamp(0.62rem, calc(var(--card-w) * 0.17), 0.85rem);
+  font-stretch: 80%;
+  font-weight: 750;
+  line-height: 1.5;
+}
+.env.glow { box-shadow: 0 0 0 3px var(--act); cursor: pointer; }
+.env.selected { background: var(--ink); color: #fff; }
+
+/* ── Decks ── */
+.deck { align-self: center; justify-self: center; display: grid; justify-items: center; gap: 0.3rem; color: #fff; }
+.pile {
+  position: relative;
+  width: var(--card-w);
+  height: calc(var(--card-w) * 1.42);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.back {
+  position: absolute;
+  inset: 0;
+  border: 2px solid #fff;
+  border-radius: calc(var(--card-w) * 0.07);
+  background: repeating-linear-gradient(45deg, #40565f 0 5px, #33474f 5px 10px);
+  box-shadow: 2px 2px 0 #7d9097, 4px 4px 0 var(--ink);
+}
+.tactics .back { background: repeating-linear-gradient(-45deg, #e9eeec 0 5px, #c7d1d1 5px 10px); border-color: var(--ink); }
+.count {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: calc(var(--card-w) * 0.4);
+  font-stretch: 75%;
+  font-weight: 800;
+}
+.tactics .count { color: var(--ink); }
+.pile.empty .back { opacity: 0.25; box-shadow: none; }
+.pile.ready { cursor: pointer; }
+.pile.ready .back { outline: 4px solid var(--act); outline-offset: 2px; }
+.pile.ready:hover { transform: translateY(-3px); }
+.deck-name, .known { padding: 0 0.35em; border-radius: 2px; background: var(--ink); font-size: 0.78rem; font-weight: 650; }
+.known { background: var(--act); text-align: center; }
+
+/* ── Players ── */
+.player { display: flex; align-items: center; gap: 0.5rem 1.4rem; padding: 0.55rem clamp(0.6rem, 2vw, 1.5rem); }
+.player.opp { background: var(--north); }
+.player.me { flex-direction: column; align-items: stretch; background: var(--south); padding-bottom: max(0.8rem, env(safe-area-inset-bottom)); }
+.player nav { display: flex; gap: 1.1rem; margin-left: auto; }
+
+.who { display: flex; align-items: baseline; gap: 0.7rem; white-space: nowrap; }
+.who strong { font-size: 1.15rem; font-stretch: 86%; font-weight: 750; }
+.who.active strong { box-shadow: inset 0 -3px var(--ink); }
+.score { color: var(--ink-soft); }
+.away { color: var(--alarm); font-weight: 650; }
+.clock { padding: 0 0.45em; border-radius: 3px; background: rgb(28 42 49 / 0.12); font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.clock.running { background: var(--ink); color: #fff; }
+.clock.low.running { background: var(--alarm); }
+
+.backs { display: flex; }
+.backs i { width: 15px; height: 21px; margin-right: 2px; border: 1px solid var(--ink); border-radius: 2px; background: #40565f; }
+.backs i.tactics { background: #fff; }
+
+.status { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 1.4rem; min-height: 2.9rem; }
+.prompt { flex: 1 1 14rem; font-size: 1.1rem; font-weight: 600; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.hand { display: flex; align-items: flex-end; justify-content: center; gap: calc(var(--w) * 0.08); padding-top: 14px; --w: min(calc(var(--card-w) * 1.12), 12.6vw); }
+.hand .card { --w: min(calc(var(--card-w) * 1.12), 12.6vw); transition: transform 0.12s ease-out; }
+.hand button.card:hover { transform: translateY(-6px); }
+.hand .card.selected { transform: translateY(-12px); }
+.hand .sort { margin-left: 0.8rem; font-size: 0.85rem; }
+
+/* ── Panels ── */
+.history {
+  position: fixed;
+  z-index: 10;
+  inset: 0 0 0 auto;
+  width: min(21rem, 100vw);
+  padding: 1rem 1.2rem;
+  overflow-y: auto;
+  background: var(--paper);
+  border-left: 3px solid var(--ink);
+}
+.history header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.8rem; }
+.history ol { margin-top: 1rem; padding-left: 2.4rem; }
+.history li { padding: 0.18rem 0; }
+.history li.opp { color: var(--ink-soft); }
+.discards { --card-w: 44px; display: flex; flex-wrap: wrap; gap: 4px; margin: 0.3rem 0 0.9rem; }
+
+.veil { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgb(28 42 49 / 0.55); }
+.result { width: min(27rem, 100%); padding: 1.6rem; background: var(--paper); border-radius: 4px; }
+.result > * + * { margin-top: 0.9rem; }
+.result table { width: 100%; border-collapse: collapse; }
+.result th { font-weight: 600; color: var(--ink-soft); text-align: right; }
+.result td { padding: 0.35rem 0; border-top: 1px solid var(--line); text-align: right; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.result td:first-child { text-align: left; font-weight: 650; }
+
+/* ── Replay ── */
+.mini-hand { --card-w: 38px; display: flex; flex-wrap: wrap; gap: 3px; }
+.mini-hand .card-name { display: none; }
+.scrubber { display: flex; align-items: center; gap: 0.8rem; }
+.scrubber input { flex: 1; accent-color: var(--ink); }
+
+/* ── Phones ── */
+@media (max-width: 760px) {
+  .game { --card-w: min(9.9vw, 9dvh); --card-h: calc(var(--card-w) * 1.6); --strip: calc(var(--card-w) * 0.66); --band: calc(var(--card-w) * 1.05); }
+  .stack .card { height: var(--card-h); }
+  .table { grid-template-columns: repeat(9, 1fr); row-gap: 0.4rem; }
+  .table { --mid: calc(var(--crest) + var(--side-h)); align-content: space-between; background: linear-gradient(var(--north) 0 calc(var(--mid) + var(--band) / 2), var(--south) 0); }
+  .table::before { inset: var(--mid) 0 auto; }
+  .stack .card-name, .stack .emblem { display: none; }
+  .stack .value { font-size: calc(var(--w) * 0.52); }
+  .deck { order: 2; grid-auto-flow: column; align-items: center; gap: 0.5rem; }
+  .deck .pile { width: 40px; height: 54px; }
+  .deck .count { font-size: 1.15rem; }
+  .deck.troops { grid-column: 1 / 5; padding-left: 0.6rem; }
+  .deck.tactics { grid-column: 6 / 10; }
+  .formation { font-size: 0.58rem; white-space: normal; text-align: center; line-height: 1.05; }
+  .flag-number { display: none; }
+  .player nav { gap: 0.8rem; font-size: 0.9rem; }
+  .player.opp { gap: 0.4rem 0.8rem; }
+  .player.opp .backs i { width: 9px; height: 15px; margin-right: 1px; }
+  .prompt { font-size: 1rem; flex-basis: 100%; }
+  .hand { flex-wrap: wrap; }
+  .hand .sort { flex-basis: 100%; margin: 0; }
+}
