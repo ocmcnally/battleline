@@ -30,7 +30,9 @@ Without any settings you get guest play. For Google sign-in and ratings, fill in
 | `training/` | Self-play training and head-to-head evaluation |
 
 The engine is plain Python that [numba](https://numba.pydata.org) can compile. Training needs the
-speed; the server runs the same code uncompiled and needs neither numba nor PyTorch.
+speed, and on the server it lets the strongest bot look further ahead. Everything still works
+without it. After installing, compile once so that no player waits: `python -m battleline.ai.bot`.
+The server doesn't need PyTorch.
 
 ## Tests
 

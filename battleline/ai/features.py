@@ -27,6 +27,8 @@ N_KINDS = 16
 N_ACTION = N_KINDS + N_CARD + N_FLAG
 MAX_ACTIONS = 220
 
+PATIENCE = 4  # passes in a row, both players counted, before a bot must do something else
+
 OPEN, UNSEEN, HAND = 0, 1, 2  # card pools: not on the table / not visible to me / my hand
 
 (
@@ -337,7 +339,11 @@ def observe(s, me, globals_out, flags_out):
 
 @njit(cache=True)
 def encode_actions(s, scratch, ids, feats, flags, cards):
-    """Describe every legal action except claims, which bots always make. Returns the count.
+    """Describe the legal actions a bot may choose from. Returns the count.
+
+    Two kinds are left out. Claims, because bots always make them. And passing, once both players
+    have done so twice in a row and something else is possible: two players who keep passing by
+    choice would never finish.
 
     ``scratch`` is a one-element state array used to look one step ahead.
     """
@@ -349,9 +355,12 @@ def encode_actions(s, scratch, ids, feats, flags, cards):
     after_colors = np.empty((3, 6), dtype=np.int64)
     after_counts = np.empty((3, 10), dtype=np.int64)
     fill_pools(s, me, colors, counts)
+    mask[e.A_CLAIM : e.A_END] = 0
+    if s.phase == e.PLAY and s.passes >= PATIENCE and mask.sum() > 1:
+        mask[e.A_END] = 0
     n = 0
     for a in range(e.N_ACTIONS):
-        if not mask[a] or e.A_CLAIM <= a < e.A_END or n == MAX_ACTIONS:
+        if not mask[a] or n == MAX_ACTIONS:
             continue
         kind, card, flag = decode(s, a)
         row = feats[n]

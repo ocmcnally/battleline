@@ -11,11 +11,11 @@ pytest.importorskip("fastapi")
 import httpx  # noqa: E402
 from fastapi import WebSocketDisconnect  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from test_server import ANN, BOB, api, hello, start_pair, state  # noqa: E402, F401
 
 from battleline import Game  # noqa: E402
 from server import auth, config, main, ratings, rooms  # noqa: E402
 from server.auth import User  # noqa: E402
+from tests.test_server import ANN, BOB, api, hello, start_pair, state  # noqa: E402, F401
 
 ANN_TOKEN, BOB_TOKEN = (h["Authorization"].removeprefix("Bearer ") for h in (ANN, BOB))
 

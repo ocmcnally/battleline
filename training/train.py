@@ -3,8 +3,8 @@
     python -m training.train --minutes 60
 
 Both seats are played by the current network. The only reward is the result of the game, +1 or -1
-(``selfplay._result`` covers stalled games). The critic sees both hands, which removes much of the
-noise of hidden cards from the learning signal, while the policy sees only its own.
+(``battleline.ai.search.outcome`` covers stalled games). The critic sees both hands, which removes
+much of the noise of hidden cards from the learning signal, while the policy sees only its own.
 """
 
 from __future__ import annotations
@@ -190,6 +190,7 @@ def main():
         if elapsed >= next_eval or left == 0:
             path = args.out / f"policy-{iteration:05d}.npz"
             export(actor, path)
+            export(critic, args.out / f"value-{iteration:05d}.npz")
             torch.save(
                 {
                     "actor": actor.state_dict(),

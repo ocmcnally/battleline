@@ -7,6 +7,7 @@ import numpy as np
 from battleline import engine as e
 from battleline._jit import njit, prange
 from battleline.ai import features as ft
+from battleline.ai.search import outcome
 from battleline.cards import N_CARDS
 
 ADVANCED_SHARE = 0.25  # share of games using the Advanced Rule
@@ -55,23 +56,6 @@ def _pack(n_actions, offsets, feats, act_flag, act_card, out_feats, out_flag, ou
             out_row[o + k] = i
 
 
-@njit(cache=True)
-def _result(s, me):
-    """+1 or -1 for ``me``. A dead draw counts as a loss for whoever caused it.
-
-    A player can fill their hand with Tactics cards they may not play and pass forever. The rules
-    leave that game undecided, so with a neutral reward the network learns to stall instead of
-    losing. The staller is the one who left more slots empty.
-    """
-    if s.winner != e.TIED_GAME:
-        return 1.0 if s.winner == me else -1.0
-    lead = 0
-    for f in range(e.N_FLAGS):
-        if s.claimed[f] == e.NOBODY:
-            lead += s.side_n[me, f] - s.side_n[1 - me, f]
-    return float(np.sign(lead))
-
-
 @njit(parallel=True, cache=True)
 def _step(states, actions, rewards, dones):
     for i in prange(len(states)):
@@ -83,28 +67,44 @@ def _step(states, actions, rewards, dones):
         dones[i] = 0
         if s.phase == e.OVER:
             dones[i] = 1
-            rewards[i] = _result(s, me)
+            rewards[i] = outcome(s, me)
             _new_game(s)
+
+
+@njit(parallel=True, cache=True)
+def advance(states, at, actions):
+    """Play ``actions[k]`` in game ``at[k]``. Finished games stay finished."""
+    for k in prange(len(at)):
+        s = states[at[k]]
+        e.apply(s, actions[k])
+        ft.auto_claim(s)
+
+
+@njit(cache=True)
+def results(states, at, me, out):
+    for k in range(len(at)):
+        out[k] = outcome(states[at[k]], me[k])
 
 
 class Batch:
     """One decision per game. Actions are packed end to end; ``row`` says which game each is from.
 
     Index 0 of ``globals`` and ``flags`` is the player to move, index 1 the opponent, whose
-    (hidden) view only the critic uses.
+    (hidden) view only the critic uses. ``states`` is the live array, not a copy.
     """
 
-    def __init__(self, turn, g, flags, count, ids, act, act_flag, act_card, row):
+    def __init__(self, states, turn, g, flags, count, ids, act, act_flag, act_card, row):
+        self.states = states
         self.turn, self.globals, self.flags = turn, g, flags
         self.count, self.ids = count, ids
         self.act, self.act_flag, self.act_card, self.row = act, act_flag, act_card, row
         self.offset = np.concatenate([[0], np.cumsum(count)[:-1]])
 
 
-class VectorEnv:
-    def __init__(self, n: int, seed: int = 0):
-        self.n = n
-        self.states = e.new_states(n)
+class Encoder:
+    """Encodes up to ``n`` states at a time, reusing its buffers."""
+
+    def __init__(self, n: int):
         self._scratch = e.new_states(n)
         self._g = np.zeros((2, n, ft.N_GLOBAL), np.float32)
         self._flags = np.zeros((2, n, e.N_FLAGS, ft.N_FLAG), np.float32)
@@ -113,31 +113,44 @@ class VectorEnv:
         self._feats = np.zeros((n, ft.MAX_ACTIONS, ft.N_ACTION), np.float32)
         self._act_flag = np.zeros((n, ft.MAX_ACTIONS), np.int8)
         self._act_card = np.zeros((n, ft.MAX_ACTIONS), np.int8)
-        _seed(seed, 1024)
-        _reset(self.states)
 
-    def encode(self) -> Batch:
+    def encode(self, states) -> Batch:
+        """``ids`` of the result is a view of a buffer that the next call overwrites."""
+        n = len(states)
         _encode(
-            self.states, self._scratch, self._g, self._flags, self._count,
-            self._ids, self._feats, self._act_flag, self._act_card,
+            states, self._scratch[:n], self._g[:, :n], self._flags[:, :n], self._count[:n],
+            self._ids[:n], self._feats[:n], self._act_flag[:n], self._act_card[:n],
         )  # fmt: skip
-        total = int(self._count.sum())
-        offset = np.concatenate([[0], np.cumsum(self._count)[:-1]])
+        count = self._count[:n].copy()
+        total = int(count.sum())
+        offset = np.concatenate([[0], np.cumsum(count)[:-1]])
         act = np.empty((total, ft.N_ACTION), np.float32)
         act_flag, act_card = np.empty(total, np.int64), np.empty(total, np.int64)
         row = np.empty(total, np.int64)
         _pack(
-            self._count, offset, self._feats, self._act_flag, self._act_card,
+            count, offset, self._feats[:n], self._act_flag[:n], self._act_card[:n],
             act, act_flag, act_card, row,
         )  # fmt: skip
         return Batch(
-            self.states.turn.copy(), self._g.copy(), self._flags.copy(), self._count.copy(),
-            self._ids, act, act_flag, act_card, row,
+            states, states.turn.copy(), self._g[:, :n].copy(), self._flags[:, :n].copy(), count,
+            self._ids[:n], act, act_flag, act_card, row,
         )  # fmt: skip
+
+
+class VectorEnv:
+    def __init__(self, n: int, seed: int = 0):
+        self.n = n
+        self.states = e.new_states(n)
+        self._encoder = Encoder(n)
+        _seed(seed, 1024)
+        _reset(self.states)
+
+    def encode(self) -> Batch:
+        return self._encoder.encode(self.states)
 
     def step(self, choice: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Play the ``choice``-th listed action in each game. Rewards are for the mover."""
-        actions = self._ids[np.arange(self.n), choice]
+        actions = self._encoder._ids[np.arange(self.n), choice]
         rewards, dones = np.empty(self.n, np.float32), np.empty(self.n, np.int8)
         _step(self.states, actions, rewards, dones)
         return rewards, dones
