@@ -13,7 +13,7 @@
 .home { --card-w: clamp(34px, min(8.6vw, 13.5dvh), 112px); padding-bottom: 2rem; }
 .wide { width: min(72rem, 100% - 2 * clamp(1rem, 4vw, 2.5rem)); margin-inline: auto; }
 .masthead { margin-bottom: 1.8rem; background: var(--north); }
-.top { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: 0.9rem 0; font-weight: 550; }
+.top { display: flex; justify-content: end; align-items: baseline; gap: 1rem; padding: 0.9rem 0; font-weight: 550; }
 .top nav { display: flex; flex-wrap: wrap; justify-content: end; gap: 0 1.2rem; }
 .field-of-nine { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); align-items: end; }
 .masthead h1 {
@@ -36,6 +36,7 @@
 .columns { display: grid; grid-template-columns: 1.25fr 1fr; gap: 2rem 3.5rem; }
 .columns > section > * + * { margin-top: 1rem; }
 .columns { align-items: start; }
+.credit { margin-top: 2.5rem; padding-bottom: 1.2rem; color: var(--ink-soft); font-size: 0.9rem; }
 .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; }
 .choice {
   display: flex;

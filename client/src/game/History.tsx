@@ -17,6 +17,7 @@ export function History({
         <h2>History</h2>
         <button type="button" className="text-button" autoFocus onClick={onClose}>Close</button>
       </header>
+      <p>{view.advanced ? "Advanced Rule: Flags are claimed at the start of a turn." : "Standard rules."}</p>
       <p>Tactics cards played: you {view.tactics_played.me}, {names.opp} {view.tactics_played.opp}.</p>
       {(["mine", "theirs"] as const).map((pile) =>
         view.discards[pile].length ? (

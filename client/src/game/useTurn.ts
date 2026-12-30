@@ -18,12 +18,15 @@ export interface Target {
 export function useTurn(view: View, act: (id: number) => void) {
   const [selected, setSelected] = useState<CardId | null>(null);
   const [target, setTarget] = useState<Action | null>(null);
+  /** Drawing ends the turn, so the first try with a Flag still to claim only gives a warning. */
+  const [warned, setWarned] = useState(false);
 
   const over = view.phase === "over";
   const legalKey = view.legal.map((a) => a.id).join();
   useEffect(() => {
     setSelected(null);
     setTarget(null);
+    setWarned(false);
   }, [legalKey, over]);
 
   return useMemo(() => {
@@ -82,7 +85,10 @@ export function useTurn(view: View, act: (id: number) => void) {
         if (action) act(action.id);
       },
       claim: (flag: number) => act(claims.get(flag)!.id),
-      draw: (deck: Deck) => act(decks.get(deck)!.id),
+      draw: (deck: Deck) => {
+        if (claims.size && !warned) setWarned(true);
+        else act(decks.get(deck)!.id);
+      },
       canTarget: (t: Target) => Boolean(findTarget(t)),
       isTarget: (t: Target) => target?.flag === t.flag && target.target === t.card,
       aim: (t: Target) => setTarget(findTarget(t) ?? null),
@@ -98,6 +104,9 @@ export function useTurn(view: View, act: (id: number) => void) {
       if (target) {
         const verb = { redeploy: "Move", deserter: "Discard", traitor: "Take" }[target.kind as string];
         out.push({ label: `${verb} ${cardName(target.target!)}`, run: () => act(target.id) });
+      }
+      if (phase === "draw") {
+        for (const [flag, a] of claims) out.push({ label: `Claim Flag ${flag + 1}`, run: () => act(a.id) });
       }
       for (const a of only("discard")) {
         out.push({ label: "Discard it", run: () => act(a.id), quiet: true });
@@ -124,9 +133,10 @@ export function useTurn(view: View, act: (id: number) => void) {
           }.`;
         case "draw":
           if (decks.size === 0) return `Claim ${claimList()}, or end your turn.`;
-          return claims.size
-            ? `Claim ${claimList()} if you want to, then draw a card.`
-            : "Draw a card to end your turn.";
+          if (claims.size === 0) return "Draw a card to end your turn.";
+          return warned
+            ? `Drawing ends your turn, and you can still claim ${claimList()}. Draw again to leave it.`
+            : `You can claim ${claimList()} before you draw.`;
       }
       if (!selected) {
         const passing = legal.some((a) => a.kind === "pass");
@@ -156,7 +166,7 @@ export function useTurn(view: View, act: (id: number) => void) {
       if (card === "scout") return "There are fewer than three cards left to draw.";
       return "There is nothing this card can be used on right now.";
     }
-  }, [view, act, selected, target]);
+  }, [view, act, selected, target, warned]);
 }
 
 const explain = (card: CardId) => `${TACTICS[card].name}: ${TACTICS[card].text}`;
