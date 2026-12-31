@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Card, sortHand } from "../game/cards";
 import { ChanceChart } from "../game/ChanceChart";
-import { GRADE_NAMES, GradeMark, gradeOf, GRADES, isFlaw, LIMITS, percent, WINNING } from "../game/grades";
+import { DECISIVE, GRADE_NAMES, GradeMark, gradeOf, GRADES, isFlaw, LIMITS, percent, WINNING } from "../game/grades";
 import { byTurn, ReviewPanel, type Tab } from "../game/ReviewPanel";
 import { describeTurn, marksOf, tacticIn, turnsOf } from "../game/story";
 import { Score } from "../game/Score";
@@ -190,9 +190,9 @@ function Explanation({ onClose }: { onClose: () => void }) {
           <li key={grade}>
             <GradeMark grade={grade} /> <b>{GRADE_NAMES[grade]}</b>:{" "}
             {grade === "missed"
-              ? `gave away ${LIMITS.mistake * 100}% or more, and with it a chance of winning of at least ${WINNING * 100}%`
+              ? `gave away ${DECISIVE * 100}% or more, and with it a chance of winning of at least ${WINNING * 100}%`
               : grade === "only"
-              ? `the best, when all others tried gave away ${LIMITS.mistake * 100}% or more`
+              ? `the best, when all others tried gave away ${DECISIVE * 100}% or more`
               : grade === "best"
                 ? `gave away less than ${LIMITS.good * 100}% of the chance of winning`
                 : `${Math.round(LIMITS[grade] * 1000) / 10}% or more`}

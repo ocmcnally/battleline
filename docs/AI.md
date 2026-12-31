@@ -32,18 +32,26 @@
 
 General does not simply play the network's favourite move (`battleline/ai/search.py`):
 
-1. Take the network's top few actions.
-2. Imagine a deal of every card the player cannot see. The sizes of the opponent's hand and the
+1. If some action wins for certain, now or next turn whatever the opponent holds, play it. This counts
+   hands instead of guessing (`endgame.py`) and checks every legal action.
+2. Otherwise take the network's top eight actions, and the four of the others that do best in a quick
+   look: six imagined deals, two decisions deep.
+3. Imagine a deal of every card the player cannot see. The sizes of the opponent's hand and the
    decks, and cards the player put back with Scout, stay as they are. The real hidden cards are
    never read; tests reshuffle them and check that the choice stays the same.
-3. Try each action in that imagined game and let the network play both sides for 12 more
+4. Try each action in that imagined game and let the network play both sides for 12 more
    decisions (`rollout.py`). The critic from training (`value.npz`) then says who is winning. It
    sees both hands, which is fair because both are imagined or the player's own.
-4. Repeat for 32 imagined deals, the same ones for every action, and play the action with the best
-   average. The network's own preference counts too.
+5. Repeat for 32 imagined deals, the same ones for every action. Those clearly behind drop out, and the
+   rest go on for up to 128. Play the action with the best average. The network's own preference counts
+   too, but for 1.5 points of winning chance at most.
+
+Steps 1 and 2 and the limit in step 5 are there because the network can be all but certain and wrong. In
+games against a person, General passed up 9 of 46 certain wins, one of them ranked 20th by the network,
+and played a move 5 points worse than one it had tried, since the network's preference outweighed that.
 
 Playing on needs numba. Without it, General uses 16 deals and asks the critic straight after the
-action. Without `value.npz` it plays the network's first choice. `python -m battleline.ai.bot`
+action, tries the network's top four only, and skips step 1. Without `value.npz` it plays the network's first choice. `python -m battleline.ai.bot`
 compiles everything ahead of time, so that no player has to wait for it.
 
 `policy.npz` and `value.npz` should come from the same training run: `training.train` writes both.
@@ -59,8 +67,15 @@ seats swapped, against the network alone (iteration 441 of the first training ru
 | The same, trusting (`TAU` 0.01, nothing skipped) | 1,000 | 68.4% ± 1.4 |
 | Without numba: 16 deals, critic only, cautious | 3,000 | 54.3% ± 0.8 |
 
-General uses the trusting settings with 32 deals and 12 decisions. A decision takes 44 ms on average
-and 84 ms at most on one core of an Apple laptop; without numba, 64 ms and 398 ms.
+Since then, General against its previous version, both with the trusting settings, 32 deals and 12 decisions:
+
+| Change | Games | Score |
+| --- | --- | --- |
+| Eight actions instead of four | 600 | 55.2% ± 1.8 |
+| Four more by a quick look, up to 128 deals, preference limited | 400 | 54.2% ± 2.1 |
+
+Both sides took certain wins in the second match. A decision takes about 0.4 seconds on average on a busy
+Apple laptop, and thinking stops after 2 seconds; without numba, 64 ms on average.
 
 ## Judging positions and moves
 
@@ -83,7 +98,7 @@ the search above, for three separate questions:
   average. A card returned with Scout is no luck. The opening hands are compared with an average deal.
 
 The difference in winning chance sets the grade: from half a point "good", from 1 point "fine", from 2
-"loose", from 10 "mistake" and from 20 "blunder". Anything less, or less than the standard error, is
+"loose", from 5 "mistake" and from 20 "blunder". Anything less, or less than the standard error, is
 "best". It is the "only move" if every other action tried gave away 10 points or more. It is a "missed win"
 if at least 10 points went and a chance of 75% or more with them. The other actions
 are listed with their chances too; those that dropped out early are rougher. There are no grades for brilliance, since the analysis cannot find moves that General's network
@@ -149,23 +164,22 @@ those were missed. It takes about a second of processor time per game.
 - **Calibration**, 4,010 positions from 720 games of Veteran against itself: positions given 7% were
   won 8% of the time, 32% won 30%, 50% won 49%, 69% won 70% and 92% won 90%.
 - **Grades against the truth**, 48 games between bots. The graded move and the suggested one were
-  played out to the end 200 times on new deals, without the critic. "Fine" then meant 2 to 5 points and
-  "loose" 5 to 10:
+  played out to the end 200 times on new deals, without the critic:
 
   | Grade | Moves | Loss shown | Loss when played out |
   | --- | --- | --- | --- |
-  | Good (half of them) | 123 | 1.1% | 1.0% ± 0.4 |
-  | Fine (half of them) | 111 | 3.2% | 3.4% ± 0.4 |
-  | Loose | 66 | 6.7% | 7.2% ± 0.6 |
-  | Mistake | 26 | 13.1% | 14.4% ± 1.2 |
-  | Blunder | 22 | 40.9% | 42.1% ± 5.5 |
+  | Good (half of them) | 59 | 0.7% | 1.3% ± 0.5 |
+  | Fine (half of them) | 96 | 1.5% | 1.7% ± 0.4 |
+  | Loose | 253 | 3.1% | 2.9% ± 0.3 |
+  | Mistake | 117 | 8.7% | 9.3% ± 0.6 |
+  | Blunder | 18 | 35.3% | 36.8% ± 4.6 |
 
   The same network plays these games out, so this shows that the numbers are consistent, not that
-  the network's idea of good play is right. A single small loss can still be wrong: 44% of the "good"
+  the network's idea of good play is right. A single small loss can still be wrong: 36% of the "good"
   moves showed no loss when played out, though 200 games are too few to settle one move.
-- **Repeatability**: a second analysis with other imagined deals gave the same grade 96% of the time.
-- **Players**, the same 48 games: per turn Recruit gave away 2.1% on average, Veteran 1.4% and General
-  0.2%. The summary compares a player with these. General is flattered, as it chooses its moves in much
+- **Repeatability**: a second analysis with other imagined deals gave the same grade 92% of the time.
+- **Players**, the same 48 games: per turn Recruit gave away 2.3% on average, Veteran 1.7% and General
+  0.1%. The summary compares a player with these. General is flattered, as it chooses its moves in much
   the same way.
 - **Luck**, 720 games of Veteran against itself: each point of luck was worth 0.94 points of winning.
   Players more than 40 points lucky won 84% of their games, those more than 40 unlucky 9%.

@@ -27,7 +27,7 @@ from .rollout import pack, play_one, workspace
 from .search import DEPTH, UNDECIDED, ValueNet, determinize, outcome
 
 # The least a move must give away, in chance of winning, to earn each grade.
-GRADES = ((0.20, "blunder"), (0.10, "mistake"), (0.02, "loose"), (0.01, "fine"), (0.005, "good"))
+GRADES = ((0.20, "blunder"), (0.05, "mistake"), (0.02, "loose"), (0.01, "fine"), (0.005, "good"))
 BEST = "best"
 ONLY = 0.10  # what every other action must give away for one to be the only move
 
@@ -140,7 +140,7 @@ class Verdict:
 
     @property
     def only(self) -> bool:
-        """Whether this was the best action and all others tried were mistakes or worse."""
+        """Whether this was the best action and all others tried gave away a lot."""
         others = [o.loss for o in self.options if not o.played]
         return self.grade == BEST and bool(others) and min(others) >= ONLY
 
@@ -271,13 +271,27 @@ class Analyst:
             return {}  # a draw settles nothing on the table
         me = int(state.turn)
         counts = {a: endgame.count(self._line(state, a)[1], me) for a in losses}
-        if not any(c and c.certain for c in counts.values()) and endgame.near(state, me):
-            for a in Observation().update(state).ids.tolist():
-                c = None if a in counts else endgame.count(self._line(state, a)[1], me)
-                if c and c.certain:
-                    counts[a] = c
-                    break
+        if not any(c and c.certain for c in counts.values()):
+            sure = self.sure_win(state, Observation().update(state).ids.tolist())
+            if sure is not None:
+                counts[sure] = endgame.count(self._line(state, sure)[1], me)
         return {a: c for a, c in counts.items() if c}
+
+    def sure_win(self, state, actions: list[int]) -> int | None:
+        """One of ``actions`` that wins now or, failing that, next turn whatever the opponent has.
+
+        Uses only what the player to move can see.
+        """
+        me, later = int(state.turn), None
+        if state.phase not in (e.PLAY, e.REDEPLOY_TO, e.TRAITOR_TO) or not endgame.near(state, me):
+            return None
+        for a in actions:
+            after = self._line(state, a)[1]
+            if after.phase == e.OVER and after.winner == me:
+                return a
+            if later is None and (c := endgame.count(after, me)) and c.certain:
+                later = a
+        return later
 
     def _pick(self, state, ids, logits, tried, rng) -> tuple[int, np.ndarray, float]:
         """Which of ``tried`` is strongest, how far the others are behind, and its chance."""
