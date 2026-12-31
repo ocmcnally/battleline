@@ -89,6 +89,32 @@ if at least 10 points went and a chance of 75% or more with them. The other acti
 are listed with their chances too; those that dropped out early are rougher. There are no grades for brilliance, since the analysis cannot find moves that General's network
 would not consider.
 
+### Reasons
+
+Clicking one of the strongest moves shows what sets it apart (`battleline/ai/explain.py`), and so does
+the text under the table after a weak or an only move. No language model is involved: the server sends
+facts, and `client/src/game/Why.tsx` has one sentence for each kind. The best move is held against the
+one played, or else the runner-up, and all others against the best. There are at most two facts, and
+none if nothing clear separates the moves. They come from two sources:
+
+- **The rules.** What each move leaves at every Flag, by what its player could see: a side that no unseen
+  Troop card beats, a claim that a card in hand would prove next turn, a finished formation that one or
+  two cards still beat and how many of the opponent's possible hands have them, a Flag given up or
+  reopened. A card on the table can prove a Flag somewhere else, and that is pointed out.
+- **Counting.** If a move gave away 5 points or more, or was the only one, both moves are played out to
+  the end in the same 200 imagined deals, which adds about a tenth to the analysis. A rule about a Flag
+  is only given as the reason if that Flag then does better. If there is room left, the Flag that is won
+  much more often is named.
+
+The network's own follow-ups can make a count misleading. In one game yellow 8 at Flag 3 was far better
+than purple 2 at Flag 1. Played on by the network, that won Flag 9 39% of the time instead of 15%; with
+search on both sides it was 28% and 24%. The real reasons were that Flag 3 could no longer be beaten, and
+that yellow 8 was the last 8, so that purple 2 could claim Flag 8. So counts come after the rules, only
+for Flags that the moves have to do with, and only from 15 points up. Over 62 pairs of
+plausible moves with a clear count, both also played out 8 times with search on both sides: the 34 that
+pass this test claimed a gap of 28 points on average and search showed 24 ± 4 (9% went the other way); the
+28 left out claimed 17 and showed 12 ± 4 (14% the other way).
+
 `python -m training.check_analysis` measures whether this can be trusted. With the first weights:
 
 - **Calibration**, 4,010 positions from 720 games of Veteran against itself: positions given 7% were

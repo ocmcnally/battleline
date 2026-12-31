@@ -70,7 +70,7 @@ class Review:
                 "only": verdict.only,
                 "chance": verdict.chance and round(verdict.chance, 3),
                 "options": [
-                    {"steps": o.steps, "loss": round(o.loss, 3), "played": o.played}
+                    {"steps": o.steps, "loss": round(o.loss, 3), "played": o.played, "why": o.why}
                     for o in verdict.options
                 ],
             }

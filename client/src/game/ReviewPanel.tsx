@@ -62,7 +62,7 @@ export function ReviewPanel({
       {tab === "moves" ? (
         <>
           <Moves turns={turns} graded={graded} names={names} at={at} onChoose={onChoose} />
-          <Lines verdicts={review?.moves.filter((v) => v.turn === at - 1) ?? []} />
+          <Lines verdicts={review?.moves.filter((v) => v.turn === at - 1) ?? []} names={names} />
         </>
       ) : (
         !working && review && (

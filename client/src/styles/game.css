@@ -503,8 +503,15 @@
 .lines output { min-width: 1ch; font-weight: 700; font-variant-numeric: tabular-nums; }
 .lines ol { list-style: none; margin-top: 0.4rem; }
 .lines ol + ol { padding-top: 0.4rem; border-top: 1px solid var(--line); }
-.lines li { display: grid; grid-template-columns: 3rem 1.15em 1fr; align-items: center; gap: 0.5rem; margin-inline: -0.5rem; padding: 0.12rem 0.5rem; font-size: 0.92rem; }
-.lines li > b { text-align: right; font-variant-numeric: tabular-nums; }
+.lines li { margin-inline: -0.5rem; font-size: 0.92rem; }
+.lines .move { display: grid; grid-template-columns: 3rem 1.15em 1fr 0.8rem; align-items: center; gap: 0.5rem; width: 100%; padding: 0.12rem 0.5rem; border: 0; background: none; line-height: inherit; text-align: left; }
+.lines .move > b { text-align: right; font-variant-numeric: tabular-nums; }
+.lines button.move { cursor: pointer; }
+.lines button.move:hover { background: var(--south); }
+.lines button.move:focus-visible { outline-offset: -3px; box-shadow: none; }
+.lines .more { width: 0.8rem; fill: none; stroke: var(--ink-soft); stroke-width: 2; }
+.lines [aria-expanded="true"] .more { transform: scaleY(-1); }
+.lines li p { padding: 0 1.8rem 0.4rem 5.2rem; text-wrap: pretty; }
 .lines li.played { background: var(--south); }
 .lines em { font-style: normal; color: var(--ink-soft); }
 
@@ -623,6 +630,7 @@
   .odds { min-width: 0; }
   .odds > span > span { max-width: 4.5rem; }
   .account { min-height: 5.6em; font-size: 0.95rem; line-height: 1.4; }
+  .account .why > span + span { display: none; } /* the panel has the rest */
 }
 /* Tall phones have room for numbers as wide as the card, with the emblem underneath. */
 @media (max-width: 760px) and (min-height: 720px) {
