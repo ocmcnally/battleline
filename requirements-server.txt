@@ -1,7 +1,9 @@
-fastapi>=0.111.0
-uvicorn[standard]>=0.29.0
-websockets>=12.0
-httpx>=0.27.0
-python-dotenv>=1.0.0
-torch>=2.0.0
-numpy>=1.24.0
+# What the web server needs. Training needs more: pip install -e ".[train,dev]"
+fastapi>=0.111
+uvicorn[standard]>=0.29
+httpx>=0.27
+python-dotenv>=1.0
+numpy>=1.26
+# Optional, but it makes the strongest bot stronger. After installing, compile once so that no
+# player waits for it: python -m battleline.ai.bot
+numba>=0.59

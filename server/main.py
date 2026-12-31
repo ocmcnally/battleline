@@ -1,247 +1,275 @@
-"""
-Battle Line API server.
+"""HTTP and WebSocket API.
 
-Run from the project root:
     uvicorn server.main:app --reload
 
-HTTP endpoints
-──────────────
-POST /games              { token, username }      → { game_id }
-GET  /games                                       → { games: [...] }
-POST /games/{id}/join    { token, username }      → { game_id, player_idx }
-DELETE /games/{id}       ?token=...               → { ok }
-GET  /game/{id}          ?token=...               → { state }
-
-WebSocket
-─────────
-WS /ws?token=...
-
-Server → Client
-  { type:"waiting",    game_id? }
-  { type:"game_start", game_id, player_idx, state }
-  { type:"state",      game_id, state }
-  { type:"error",      message }
-  { type:"pong" }
-
-Client → Server
-  { action:"move", move:<MoveObject> }
-  { action:"ping" }
+Every request carries ``Authorization: Bearer <token>`` (see ``auth.py``). Playing happens over a
+WebSocket at ``/ws/{room}``: the client first sends ``{"type": "hello", "token": ...}``, then the
+server sends the whole table after every change. Clients answer with one of the action ids listed
+in ``view.legal``; they never need to know the rules.
 """
 
+from __future__ import annotations
+
 import asyncio
-import os
-from dotenv import load_dotenv
-load_dotenv()
-print(f"[startup] SUPABASE_URL={'set' if os.getenv('SUPABASE_URL') else 'MISSING'}, "
-      f"SUPABASE_SERVICE_KEY={'set' if os.getenv('SUPABASE_SERVICE_KEY') else 'MISSING'}")
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
+import contextlib
+import logging
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from .game_manager import GameManager, is_ai_token, ai_token_for
-from .ws_manager import ConnectionManager
-from .serializer import game_view
-from .old_ratings import settle_game, get_display_rating
-from . import bot
+from battleline import IllegalAction
 
-app = FastAPI(title="Battle Line")
+from . import config, ratings
+from .auth import AuthError, AuthUnavailable, User, identify
+from .rooms import Lobby, Room, Terms, settlements
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("battleline")
 
-gm = GameManager()
-cm = ConnectionManager()
-bot.load_model()  # Load at startup so first AI move isn't delayed
+HELLO_TIMEOUT = 10
+SETTLE_TIMEOUT = 20  # how long a stopping server waits for rating updates
+CLIENT = Path(__file__).parent.parent / "client" / "dist"
+
+lobby = Lobby()
 
 
-# ── Pydantic request bodies ───────────────────────────────────────────────────
+@contextlib.asynccontextmanager
+async def lifespan(_app: FastAPI):
+    async def sweep():
+        while True:
+            await asyncio.sleep(60)
+            lobby.sweep()
 
-class GameRequest(BaseModel):
-    token:        str
-    username:     str
-    time_ms:      int | None  = None
-    increment_ms: int         = 0
-    rated:        bool        = True
-    category:     str | None  = None
-
-
-class VsAIRequest(BaseModel):
-    token:    str
-    username: str
-
-
-# ── HTTP ──────────────────────────────────────────────────────────────────────
-
-async def _finish_game(session) -> None:
-    """Settle ratings (if rated) then schedule session cleanup."""
-    if session.game.winner is None:
-        return
-    if session.rated and not session.ratings_settled:
-        session.ratings_settled = True
-        winner_token = session.tokens[session.game.winner]
-        loser_token  = session.tokens[1 - session.game.winner]
-        changes = await settle_game(winner_token, loser_token, session.category)
-        if changes:
-            session.rating_changes = changes
-            await cm.broadcast_state(session)
-    # Clean up session so it no longer occupies memory
-    await asyncio.sleep(30)   # keep alive briefly so late reconnects still get final state
-    gm.cleanup_session(session.id)
+    log.info("accounts %s", "enabled" if config.ACCOUNTS_ENABLED else "disabled (guest play only)")
+    task = asyncio.create_task(sweep())
+    yield
+    task.cancel()
+    for room in list(lobby.rooms.values()):
+        lobby.remove(room)
+    if settlements:
+        await asyncio.wait(settlements, timeout=SETTLE_TIMEOUT)
 
 
-async def clock_watcher(game_id: str):
-    """Background task that enforces time limits and notifies players on timeout."""
-    while True:
-        session = gm.sessions.get(game_id)
-        if not session or session.time_remaining_ms is None:
-            break
-        if session.game.winner is not None:
-            break
-
-        current = session.game.turn % 2
-        elapsed_ms = int((__import__("time").time() - session.last_turn_start) * 1000)
-        remaining = session.time_remaining_ms[current] - elapsed_ms
-
-        if remaining <= 0:
-            session.time_remaining_ms[current] = 0
-            session.game.winner = 1 - current
-            await cm.broadcast_state(session)
-            asyncio.create_task(_finish_game(session))
-            break
-
-        await asyncio.sleep(min(remaining / 1000.0, 1.0))
+app = FastAPI(title="Battle Line", lifespan=lifespan)
+if config.ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.ALLOWED_ORIGINS,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 
-async def _trigger_ai_move(session) -> None:
-    """If it's the AI's turn, pick a move and broadcast the result."""
-    ai_token = ai_token_for(session.id)
-    ai_player = session.tokens.index(ai_token)
-    if session.game.turn % 2 != ai_player or session.game.winner is not None:
-        return
-    await asyncio.sleep(0.4)   # small pause so human sees their move land first
-    move = bot.choose_move(session.game, ai_player)
-    if move is None:
-        return
-    move_type = move[0]
+async def current_user(
+    authorization: Annotated[str, Header()] = "",
+    x_guest_name: Annotated[str | None, Header()] = None,
+) -> User:
     try:
-        bot.execute_move(session.game, ai_player, move)
-        # Scout handles its own draw internally; all other moves use model's draw choice
-        if move_type != "scout":
-            from_tactics = bot.choose_draw(session.game, ai_player)
-            session.game.draw_card(ai_player, from_tactics=from_tactics)
-        session.game.turn += 1
-    except Exception as e:
-        print(f"[AI] move error: {e}")
-        return
-    await cm.broadcast_state(session)
-    if session.game.winner is not None:
-        asyncio.create_task(_finish_game(session))
+        return await identify(authorization.removeprefix("Bearer ").strip(), x_guest_name)
+    except AuthError as error:
+        raise HTTPException(401, str(error)) from error
+    except AuthUnavailable as error:
+        raise HTTPException(503, str(error)) from error
 
 
-@app.post("/games/vs-ai")
-async def create_vs_ai(req: VsAIRequest):
-    game_id = gm.create_ai_game(req.token, req.username)
-    return {"game_id": game_id, "player_idx": 0}
+CurrentUser = Annotated[User, Depends(current_user)]
 
 
-@app.post("/games")
-async def create_game(req: GameRequest):
-    creator_rating = await get_display_rating(req.token, req.category) if req.rated else None
-    game_id = gm.create_game(req.token, req.username, req.time_ms, req.increment_ms,
-                              req.rated, req.category, creator_rating)
-    return {"game_id": game_id}
+def find_room(room_id: str) -> Room:
+    room = lobby.rooms.get(room_id)
+    if room is None:
+        raise HTTPException(404, "That game no longer exists.")
+    return room
 
 
-@app.get("/games")
-async def list_games():
-    return {"games": gm.list_open_games()}
+class BotGame(BaseModel):
+    level: str = "general"
+    advanced: bool = False
 
 
-@app.post("/games/{game_id}/join")
-async def join_game(game_id: str, req: GameRequest):
-    ok, err = gm.join_game(req.token, req.username, game_id)
-    if not ok:
-        raise HTTPException(400, err)
-    session = gm.sessions[game_id]
-    await cm.notify_matched(session)
-    if session.time_remaining_ms is not None:
-        asyncio.create_task(clock_watcher(game_id))
-    return {"game_id": game_id, "player_idx": gm.token_to_player[req.token]}
+class Table(BaseModel):
+    time_ms: int | None = Field(None, ge=60_000, le=3_600_000)
+    increment_ms: int = Field(0, ge=0, le=60_000)
+    rated: bool = False
+    advanced: bool = False
 
 
-@app.delete("/games/{game_id}")
-async def cancel_game(game_id: str, token: str = Query(...)):
-    pending = gm._pending.get(game_id)
-    if not pending or pending.token != token:
-        raise HTTPException(403, "Not the game creator.")
-    gm.cancel_pending(token)
+@app.get("/api/me")
+async def me(user: CurrentUser) -> dict:
+    room = lobby.active_for(user.id)
+    return {
+        "id": user.id,
+        "name": user.name,
+        "guest": user.guest,
+        "room": room and {"id": room.id, "status": room.status},
+    }
+
+
+@app.post("/api/bot-games")
+async def play_bot(body: BotGame, user: CurrentUser) -> dict:
+    try:
+        room = lobby.open_with_bot(user, Terms(advanced=body.advanced), body.level)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    return {"room": room.id}
+
+
+@app.get("/api/tables")
+async def tables() -> list[dict]:
+    return [
+        {
+            "room": room.id,
+            "creator": room.seats[0].user.name,
+            "rating": room.creator_rating,
+            **room.terms.public(),
+        }
+        for room in lobby.waiting()
+    ]
+
+
+@app.post("/api/tables")
+async def open_table(body: Table, user: CurrentUser) -> dict:
+    terms = Terms(**body.model_dump())
+    if terms.rated and user.guest:
+        raise HTTPException(403, "Sign in to play rated games.")
+    if terms.rated and not terms.category:
+        raise HTTPException(400, "Rated games need a clock.")
+    rating = None if user.guest else await ratings.lookup(user.id, terms.category)
+    room = lobby.open(user, terms)
+    room.creator_rating = rating
+    return {"room": room.id}
+
+
+@app.post("/api/tables/{room_id}/join")
+async def join_table(room_id: str, user: CurrentUser) -> dict:
+    room = find_room(room_id)
+    if room.terms.rated and user.guest:
+        raise HTTPException(403, "Sign in to play rated games.")
+    try:
+        lobby.join(user, room)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    await room.broadcast()
+    return {"room": room.id}
+
+
+@app.delete("/api/tables/{room_id}")
+async def cancel_table(room_id: str, user: CurrentUser) -> dict:
+    room = find_room(room_id)
+    if room.seat_of(user.id) != 0 or room.status != "waiting":
+        raise HTTPException(403, "You can't cancel that game.")
+    lobby.remove(room)
     return {"ok": True}
 
 
-@app.get("/game/{game_id}")
-async def get_game(game_id: str, token: str = Query(...)):
-    session = gm.sessions.get(game_id)
-    if not session:
-        raise HTTPException(404, "Game not found.")
-    player_idx = gm.token_to_player.get(token)
-    if player_idx is None or session.tokens[player_idx] != token:
-        raise HTTPException(403, "Not a participant in this game.")
-    return {"state": game_view(session.game, player_idx)}
+@app.get("/api/rooms/{room_id}/history")
+async def history(room_id: str, user: CurrentUser) -> dict:
+    room = find_room(room_id)
+    seat = room.seat_of(user.id)
+    if seat is None:
+        raise HTTPException(403, "You are not playing in that game.")
+    if room.game is None:
+        raise HTTPException(409, "That game has not started.")
+    return await asyncio.to_thread(room.history, seat)
 
 
-# ── WebSocket ─────────────────────────────────────────────────────────────────
+@app.get("/api/rooms/{room_id}/replay")
+async def replay(room_id: str, user: CurrentUser) -> dict:
+    room = find_room(room_id)
+    seat = room.seat_of(user.id)
+    if seat is None:
+        raise HTTPException(403, "You did not play in that game.")
+    if room.status != "over":
+        raise HTTPException(409, "Replays open when the game is over.")
+    return await asyncio.to_thread(room.replay, seat)
 
-@app.websocket("/ws")
-async def ws_endpoint(ws: WebSocket, token: str = Query(...)):
-    await cm.connect(token, ws)
 
-    result = gm.get_session(token)
-    if result:
-        session, player_idx = result
-        await ws.send_json({
-            "type": "state",
-            "game_id": session.id,
-            "state": cm._build_state(session, player_idx),
-        })
-    else:
-        # Could be a pending game (creator waiting) or unknown token
-        pending_id = gm.is_pending(token)
-        await ws.send_json({"type": "waiting", "game_id": pending_id})
+class BadMessage(Exception):
+    pass
 
+
+async def _receive(socket: WebSocket) -> dict:
     try:
+        message = await socket.receive_json()
+    except (ValueError, KeyError, TypeError, RecursionError) as error:
+        raise BadMessage from error
+    if not isinstance(message, dict):
+        raise BadMessage
+    return message
+
+
+@app.websocket("/ws/{room_id}")
+async def play(socket: WebSocket, room_id: str) -> None:
+    await socket.accept()
+    room = seat = None
+    try:
+        hello = await asyncio.wait_for(_receive(socket), HELLO_TIMEOUT)
+        name = hello.get("name")
+        user = await identify(str(hello.get("token", "")), name if isinstance(name, str) else None)
+        room = lobby.rooms.get(room_id)
+        seat = room.seat_of(user.id) if room else None
+        if seat is None:
+            await _dismiss(socket, "That game no longer exists.")
+            return
+        if user.guest:
+            room.seats[seat].user = user  # headers are ASCII only, so this name may be fuller
+        await room.enter(seat, socket)
         while True:
-            data = await ws.receive_json()
-            action = data.get("action")
-
-            if action == "move":
-                msg, ok = gm.apply_move(token, data.get("move", {}))
-                if ok:
-                    r = gm.get_session(token)
-                    if r:
-                        await cm.broadcast_state(r[0])
-                        if r[0].game.winner is not None:
-                            asyncio.create_task(_finish_game(r[0]))
-                        elif any(is_ai_token(t) for t in r[0].tokens):
-                            asyncio.create_task(_trigger_ai_move(r[0]))
-                else:
-                    await ws.send_json({"type": "error", "message": msg})
-
-            elif action == "ping":
-                await ws.send_json({"type": "pong"})
-
-            else:
-                await ws.send_json({"type": "error", "message": f"Unknown action: {action!r}"})
-
+            await _handle(socket, room, seat, await _receive(socket))
+    except AuthError as error:
+        await _dismiss(socket, str(error))
+    except (asyncio.TimeoutError, AuthUnavailable, BadMessage):
+        await _close(socket)  # without "gone", so that a client on a bad connection tries again
     except WebSocketDisconnect:
-        cm.disconnect(token)
+        pass
+    finally:
+        if room and seat is not None:
+            await room.leave(seat, socket)
 
 
-# Serve React build — must be mounted after all API/WS routes
-_dist = os.path.join(os.path.dirname(__file__), "..", "client", "dist")
-if os.path.isdir(_dist):
-    app.mount("/", StaticFiles(directory=_dist, html=True), name="spa")
+async def _dismiss(socket: WebSocket, message: str) -> None:
+    """Tell the client not to come back."""
+    with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+        await socket.send_json({"type": "gone", "message": message})
+    await _close(socket)
+
+
+async def _close(socket: WebSocket) -> None:
+    with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+        await socket.close()
+
+
+async def _handle(socket: WebSocket, room: Room, seat: int, message: dict) -> None:
+    kind = message.get("type")
+    if kind == "act":
+        try:
+            action, at = int(message["id"]), int(message["at"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            await _reply(socket, {"type": "error", "message": "That move was not understood."})
+            return
+    try:
+        if kind == "act":
+            await room.act(seat, action, at)
+        elif kind == "resign":
+            await room.resign(seat)
+        elif kind == "rematch":
+            await room.rematch(seat)
+        elif kind == "ping":
+            await _reply(socket, {"type": "pong"})
+    except IllegalAction as error:
+        await _reply(socket, {"type": "error", "message": str(error)})
+
+
+async def _reply(socket: WebSocket, message: dict) -> None:
+    try:
+        await socket.send_json(message)
+    except RuntimeError as error:  # closed from this side in the meantime
+        raise WebSocketDisconnect from error
+
+
+if CLIENT.is_dir():
+    app.mount("/", StaticFiles(directory=CLIENT, html=True), name="client")

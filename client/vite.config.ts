@@ -1,14 +1,12 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+
+const server = process.env.BATTLELINE_SERVER ?? "http://localhost:8000";
 
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173,
-    proxy: {
-      '/join': 'http://localhost:8000',
-      '/game': 'http://localhost:8000',
-      '/ws': { target: 'ws://localhost:8000', ws: true },
-    },
+    port: Number(process.env.PORT ?? 5173),
+    proxy: { "/api": server, "/ws": { target: server.replace("http", "ws"), ws: true } },
   },
-})
+});
