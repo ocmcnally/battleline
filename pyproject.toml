@@ -11,7 +11,7 @@ train = ["numba>=0.59", "torch>=2.2"]
 dev = ["pytest>=7.4", "ruff>=0.6"]
 
 [tool.setuptools]
-packages = ["battleline", "server"]
+packages = ["battleline", "battleline.ai", "server"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
