@@ -1,0 +1,52 @@
+# Battle Line
+
+Reiner Knizia's two-player card game, online: play a person, or a computer opponent that taught
+itself. Rules follow the GMT Games rulebook; see [docs/RULES.md](docs/RULES.md), including the few
+places where the rulebook is silent and we had to pick a reading.
+
+## Run it
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r requirements-server.txt
+.venv/bin/uvicorn server.main:app --reload        # API on :8000
+
+cd client && npm install && npm run dev           # app on :5173
+```
+
+For one process, run `npm run build` and open `:8000`; the server hosts the built client.
+
+Without any settings you get guest play. For Google sign-in and ratings, fill in `.env` and
+`client/.env.local` from the `.env.example` files.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `battleline/engine.py`, `formations.py` | The rules. The only place they exist. |
+| `battleline/game.py` | One game: checked moves, what each player may see, replayable records |
+| `battleline/ai/` | Bots, the features they see, and the trained weights (`policy.npz`) |
+| `server/` | Rooms, clocks, matches, sign-in, ratings (FastAPI and WebSockets) |
+| `client/` | React app. Holds no rules: the server sends the list of legal actions |
+| `training/` | Self-play training and head-to-head evaluation |
+
+The engine is plain Python that [numba](https://numba.pydata.org) can compile. Training needs the
+speed, and on the server it lets the strongest bot look further ahead. Everything still works
+without it. After installing, compile once so that no player waits: `python -m battleline.ai.bot`.
+The server doesn't need PyTorch.
+
+## Tests
+
+```sh
+pip install -e ".[server,train,dev]"
+pytest && ruff check . && (cd client && npx tsc --noEmit)
+```
+
+## Train the computer player
+
+```sh
+python -m training.train --minutes 45 --out runs/mine
+python -m training.evaluate runs/mine/policy-00500.npz battleline/ai/policy.npz
+cp runs/mine/policy-00500.npz battleline/ai/policy.npz    # use it in the game
+```
+
+[docs/AI.md](docs/AI.md) explains the method and how strong the result is.
