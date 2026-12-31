@@ -23,9 +23,10 @@ from pydantic import BaseModel, Field
 
 from battleline import IllegalAction
 
-from . import config, ratings
+from . import computer, config, ratings
 from .auth import AuthError, AuthUnavailable, User, identify
 from .rooms import Lobby, Room, Terms, settlements
+from .storage import Unavailable, storage
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("battleline")
@@ -107,6 +108,40 @@ async def me(user: CurrentUser) -> dict:
         "guest": user.guest,
         "room": room and {"id": room.id, "status": room.status},
     }
+
+
+@app.get("/api/ratings")
+async def computer_ratings(user: CurrentUser) -> dict:
+    """The caller's rating against the computer, and the bots'."""
+    try:
+        return {"me": await computer.player(user.id), "bots": await computer.current_bots()}
+    except Unavailable as error:
+        log.warning("no ratings against the computer: %s", error)
+        return {"me": None, "bots": {}}
+
+
+@app.get("/api/ranking")
+async def computer_ranking(user: CurrentUser) -> list[dict]:
+    try:
+        bots = await computer.current_bots()
+        players = await storage().ranking()
+    except Unavailable as error:
+        raise HTTPException(503, "The ranking is not available.") from error
+    rows = [
+        {"name": level.capitalize(), "bot": True, "me": False, **rating}
+        for level, rating in bots.items()
+        if rating
+    ]
+    rows += [
+        {
+            "name": row["name"],
+            "bot": False,
+            "me": row["player_id"] == user.id,
+            **computer.shown_player(row),
+        }
+        for row in players
+    ]
+    return sorted(rows, key=lambda row: (row["provisional"], -row["rating"]))
 
 
 @app.post("/api/bot-games")
