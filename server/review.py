@@ -100,6 +100,8 @@ class Review:
 def _chance_for_seat_0(state, seed: int, judged: Future | None) -> float:
     # Jobs start in order, so the verdict is at least under way and this cannot wait forever.
     verdict = judged and judged.result()
+    if verdict and verdict.certain:
+        return float(state.turn == 0)
     return analyst().chance(state, 0, seed, verdict.best if verdict else -1)
 
 

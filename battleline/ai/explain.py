@@ -1,12 +1,13 @@
 """Why is one move better than another? Facts that separate two moves, without any guessing.
 
-Everything said comes from one of two places:
+Everything said comes from one of three places:
 
 * ``survey`` works from the rules: what is settled at each Flag, what could be claimed next turn,
   and with which cards. It knows what the player who moved could see and no more.
 * ``_play_out`` counts: both moves are played on to the end of the game in the same imagined deals.
   The network plays both sides, and not always well, so only large differences are mentioned, only
   at Flags that the moves have to do with, and only after what the rules say.
+* ``endgame.count``, close to the end, tries every hand the opponent could have.
 
 A fact is a small dictionary, which the client puts into words. Most important first, two at most.
 """
@@ -23,6 +24,7 @@ from .._jit import njit
 from ..cards import DARIUS, FOG, N_CARDS, N_TROOPS, code
 from ..formations import best_strength, describe
 from . import features as ft
+from .endgame import Count
 from .rollout import play_one, workspace
 from .search import determinize
 
@@ -188,6 +190,19 @@ def _gained(ready: np.ndarray, instead: np.ndarray) -> np.ndarray:
     return np.flatnonzero(ready) if not instead.any() else troops
 
 
+def counted(count: Count, other: Count | None) -> list[dict]:
+    """Against how many of their possible hands I win next turn, and how many win for them."""
+    facts = []
+    if count.wins:
+        facts.append(
+            {"kind": "forced", "hands": count.wins, "of": count.hands, "plan": list(count.plan)}
+        )
+    danger, instead = (1 - c.most if c else 0.0 for c in (count, other))
+    if danger - instead >= NOTABLE or danger == 1:
+        facts.append({"kind": "danger", "hands": count.loses, "of": count.hands})
+    return facts
+
+
 @dataclass(frozen=True)
 class Move:
     action: int
@@ -270,4 +285,4 @@ def compare(before, was: Survey, x: Move, y: Move, counts: list | None = None) -
     return facts
 
 
-__all__ = ["DEALS", "Move", "Survey", "compare", "held_chance", "play_out", "survey"]
+__all__ = ["DEALS", "Move", "Survey", "compare", "counted", "held_chance", "play_out", "survey"]

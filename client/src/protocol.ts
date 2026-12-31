@@ -156,6 +156,10 @@ export interface Replay {
 
 /** Something that tells one move from another. The player is the one who moved. */
 export type Why =
+  /** Against so many of the opponent's possible hands, the player wins next turn; `plan` is how. */
+  | { kind: "forced"; hands: number; of: number; plan: Omit<GameEvent, "by">[] }
+  /** So many of the possible hands let the opponent win at once. */
+  | { kind: "danger"; hands: number; of: number }
   | { kind: "wins"; how: "row" | "five" }
   /** Seeing the card on the table is what proves another Flag. */
   | { kind: "proves"; flag: number; card: CardId }

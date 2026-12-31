@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import type { CardId, Side, Why as Fact } from "../protocol";
 import { CardToken } from "./cards";
 import { percent } from "./grades";
+import { describeTurn } from "./story";
 
 const flag = (index: number) => `Flag ${index + 1}`;
 
@@ -39,7 +40,16 @@ function sentence(w: Fact, by: Side, name: string): ReactNode {
   const player = mine ? "you" : name;
   const other = mine ? name : "you";
   const formation = "formation" in w && (w.formation === "Total" ? "total" : w.formation); // in Fog
+  const hands = (w: { hands: number; of: number }) =>
+    `${w.hands.toLocaleString("en")} of ${w.of.toLocaleString("en")} possible hands (${percent(w.hands / w.of)})`;
   switch (w.kind) {
+    case "forced": {
+      const plan = w.plan.length > 0 && <>: {describeTurn(w.plan, true)}</>;
+      if (w.hands === w.of) return <>This wins next turn, whatever {other} {mine ? "holds" : "hold"}{plan}.</>;
+      return <>This wins next turn against {hands(w)}, whatever {other} {mine ? "does" : "do"}{plan}.</>;
+    }
+    case "danger":
+      return w.hands === w.of ? <>After this, {other} can win at once.</> : <>After this, {other} can win at once with {hands(w)}.</>;
     case "wins":
       return w.how === "row" ? "That makes three Flags in a row, which wins the game." : "That is a fifth Flag, which wins the game.";
     case "proves":
