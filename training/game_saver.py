@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import json
 from pathlib import Path
 from typing import List, Dict, Any
-from battleline import BattleLineGame, Card, SUITS
+from old_battleline import BattleLineGame, Card, SUITS
 
 _PROJECT_ROOT   = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAMES_DIR       = os.path.join(_PROJECT_ROOT, "saved_games")

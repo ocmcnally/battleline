@@ -4,9 +4,9 @@
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from battleline import BattleLineGame
+from old_battleline import BattleLineGame
 from battleline_features import legal_troop_moves
-from battleline import evaluate_hand, best_possible_hand
+from old_battleline import evaluate_hand, best_possible_hand
 
 def choose_expert_troop_move(game: BattleLineGame, player: int):
     """Choose the best troop-card placement move from the current state."""

@@ -6,7 +6,7 @@ from tkinter import messagebox
 import sys, os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from battleline import (
+from old_battleline import (
     BattleLineGame, Card, WildCard, TacticsCard,
     SUITS, SUIT_ABBR, TACTICS_DESC,
     NUM_TOTEMS, WIN_TOTEMS, WIN_STREAK,
@@ -1024,7 +1024,7 @@ class BattleLineGUI:
             if move_tuple:
                 self.move_history.append([*move_tuple, False])
         else:
-            from battleline import ai_choose_move
+            from old_battleline import ai_choose_move
             chosen = ai_choose_move(g, ai_p)
             if chosen is not None and chosen[0] == "card":
                 _, card, ti = chosen

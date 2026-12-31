@@ -42,7 +42,7 @@ except ImportError:
     nn = None
     TORCH_AVAILABLE = False
 
-from battleline import (
+from old_battleline import (
     BattleLineGame, Card, WildCard, UnassignedWild, TacticsCard,
     SUITS, NUM_TOTEMS,
     STRAIGHT_FLUSH, THREE_OF_A_KIND, FLUSH, STRAIGHT, HIGH_SUM,
