@@ -16,6 +16,48 @@ class IllegalAction(ValueError):
     pass
 
 
+def describe_action(s, action: int) -> dict:
+    """An action as the client sees it: an id plus the cards and Flags it involves."""
+    out: dict = {"id": int(action)}
+    me = int(s.turn)
+    if action < e.A_TACTIC:
+        card, flag = divmod(action, e.N_FLAGS)
+        return out | {"kind": "play", "card": code(card), "flag": flag}
+    if action < e.A_SCOUT:
+        index, flag = divmod(action - e.A_TACTIC, e.N_FLAGS)
+        return out | {"kind": "play", "card": code(N_TROOPS + index), "flag": flag}
+    if action == e.A_SCOUT:
+        return out | {"kind": "scout"}
+    if action < e.A_DESERTER:
+        flag, slot = divmod(action - e.A_REDEPLOY, 6)
+        return out | {"kind": "redeploy", "target": _at(s, me, flag, slot), "flag": flag}
+    if action < e.A_TRAITOR:
+        flag, slot = divmod(action - e.A_DESERTER, 6)
+        return out | {"kind": "deserter", "target": _at(s, 1 - me, flag, slot), "flag": flag}
+    if action < e.A_PLACE:
+        flag, slot = divmod(action - e.A_TRAITOR, e.MAX_SLOTS)
+        return out | {"kind": "traitor", "target": _at(s, 1 - me, flag, slot), "flag": flag}
+    if action < e.A_DISCARD:
+        return out | {"kind": "place", "card": code(s.held), "flag": action - e.A_PLACE}
+    if action == e.A_DISCARD:
+        return out | {"kind": "discard", "card": code(s.held)}
+    if action < e.A_RETURN:
+        return out | {"kind": "draw", "deck": ("troops", "tactics")[action - e.A_DECK]}
+    if action < e.A_CLAIM:
+        return out | {"kind": "return", "card": code(action - e.A_RETURN)}
+    if action < e.A_END:
+        return out | {"kind": "claim", "flag": action - e.A_CLAIM}
+    return out | {"kind": "pass" if s.phase == e.PLAY else "end"}
+
+
+def _at(s, player: int, flag: int, slot: int) -> str:
+    if slot == e.SLOT_FOG:
+        return code(FOG)
+    if slot == e.SLOT_MUD:
+        return code(MUD)
+    return code(s.side[player, flag, slot])
+
+
 @dataclass
 class Event:
     """Something that happened. ``secret`` fields are visible only to ``player``."""
@@ -105,44 +147,7 @@ class Game:
     # ── Describing actions ───────────────────────────────────────────────────
 
     def describe(self, action: int) -> dict:
-        """An action as the client sees it: an id plus the cards and Flags it involves."""
-        out: dict = {"id": int(action)}
-        s, me = self.state, self.turn
-        if action < e.A_TACTIC:
-            card, flag = divmod(action, e.N_FLAGS)
-            return out | {"kind": "play", "card": code(card), "flag": flag}
-        if action < e.A_SCOUT:
-            index, flag = divmod(action - e.A_TACTIC, e.N_FLAGS)
-            return out | {"kind": "play", "card": code(N_TROOPS + index), "flag": flag}
-        if action == e.A_SCOUT:
-            return out | {"kind": "scout"}
-        if action < e.A_DESERTER:
-            flag, slot = divmod(action - e.A_REDEPLOY, 6)
-            return out | {"kind": "redeploy", "target": self._at(me, flag, slot), "flag": flag}
-        if action < e.A_TRAITOR:
-            flag, slot = divmod(action - e.A_DESERTER, 6)
-            return out | {"kind": "deserter", "target": self._at(1 - me, flag, slot), "flag": flag}
-        if action < e.A_PLACE:
-            flag, slot = divmod(action - e.A_TRAITOR, e.MAX_SLOTS)
-            return out | {"kind": "traitor", "target": self._at(1 - me, flag, slot), "flag": flag}
-        if action < e.A_DISCARD:
-            return out | {"kind": "place", "card": code(s.held), "flag": action - e.A_PLACE}
-        if action == e.A_DISCARD:
-            return out | {"kind": "discard", "card": code(s.held)}
-        if action < e.A_RETURN:
-            return out | {"kind": "draw", "deck": ("troops", "tactics")[action - e.A_DECK]}
-        if action < e.A_CLAIM:
-            return out | {"kind": "return", "card": code(action - e.A_RETURN)}
-        if action < e.A_END:
-            return out | {"kind": "claim", "flag": action - e.A_CLAIM}
-        return out | {"kind": "pass" if s.phase == e.PLAY else "end"}
-
-    def _at(self, player: int, flag: int, slot: int) -> str:
-        if slot == e.SLOT_FOG:
-            return code(FOG)
-        if slot == e.SLOT_MUD:
-            return code(MUD)
-        return code(self.state.side[player, flag, slot])
+        return describe_action(self.state, action)
 
     def _event(self, player: int, action: int) -> Event:
         info = self.describe(action)
