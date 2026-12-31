@@ -28,12 +28,14 @@ class Review:
         self._deal = _pool.submit(analyst().deal_luck, game.state.copy())
         by = None
         for i, event in enumerate(events):
-            if event.player != by:
-                by = event.player
-                self._chances.append(self._chance(game))
+            job = None
             if i < len(record["actions"]):  # a resignation or a lost clock is not a decision
                 action = record["actions"][i]
                 job = _pool.submit(analyst().judge, game.state.copy(), action, i)
+            if event.player != by:
+                by = event.player
+                self._chances.append(self._chance(game, job))
+            if job:
                 self._moves.append((len(self._chances) - 1, i, event.player, job))
                 if event.kind == "draw":
                     job = _pool.submit(analyst().luck, game.state.copy(), action)
@@ -43,8 +45,9 @@ class Review:
         for job in self._jobs():
             job.add_done_callback(_report)
 
-    def _chance(self, game: Game) -> Future:
-        return _pool.submit(analyst().chance, game.state.copy(), 0, len(self._chances))
+    def _chance(self, game: Game, judged: Future | None = None) -> Future:
+        """``judged`` is the verdict on what was done here, which knows the strongest action."""
+        return _pool.submit(_chance_for_seat_0, game.state.copy(), len(self._chances), judged)
 
     def _jobs(self) -> list[Future]:
         return [self._deal, *self._chances, *(job for *_, job in self._moves + self._luck)]
@@ -86,6 +89,12 @@ class Review:
             "deal_luck": deal and round(deal if me == self._first else -deal, 3),
             "draws": draws,
         }
+
+
+def _chance_for_seat_0(state, seed: int, judged: Future | None) -> float:
+    # Jobs start in order, so the verdict is at least under way and this cannot wait forever.
+    verdict = judged and judged.result()
+    return analyst().chance(state, 0, seed, verdict.best if verdict else -1)
 
 
 def _result(job: Future):

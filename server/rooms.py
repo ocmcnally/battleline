@@ -228,6 +228,7 @@ class Room:
     def _finish(self) -> None:
         self.games_played += 1
         self.touched = time.monotonic()
+        self._review = Review(self.game)  # a head start, for whoever looks at it
         winner = self.game.winner
         for i, seat in enumerate(self.seats):
             seat.points += WIN_POINTS if i == winner else self.game.flags_won(i)
@@ -443,9 +444,7 @@ class Room:
         return {"names": self.message(me)["names"], "frames": frames, "events": events}
 
     def review(self, me: int) -> dict:
-        """The analysis of the finished game as far as it has got. The first call starts it."""
-        if self._review is None:
-            self._review = Review(self.game)
+        """The analysis of the finished game as far as it has got."""
         return self._review.seen_by(me)
 
     def _drop_review(self) -> None:

@@ -3,7 +3,8 @@ decision, and what each draw was worth.
 
 Three questions are kept apart:
 
-* ``chance``: who is winning, with both hands face up? Only the order of the decks is unknown.
+* ``chance``: who is winning, with both hands face up? Only the order of the decks is unknown, and
+  the player to move begins with the strongest action found, if one is given.
 * ``judge``: how much did a move give away, going by what its player could see? The hidden cards
   are imagined afresh many times, as in ``search.py``, so nobody is blamed for bad luck.
 * ``luck``: how much better was the card drawn than the average card that could have come?
@@ -29,12 +30,13 @@ GRADES = ((0.20, "blunder"), (0.10, "mistake"), (0.05, "loose"), (0.02, "fine"),
 BEST = "best"
 
 CANDIDATES = 8  # alternatives considered, the network's favourites
-FINALISTS = 3  # those that get a closer look before one is called the best
-# Imagined deals: for each candidate, for each finalist, and for a position with open hands.
-SCREEN, CLOSER, OPEN_HANDS = (32, 96, 48) if DEPTH else (12, 12, 12)
-# The best and the move played are compared this many deals at a time, until the standard error is
-# small enough to tell half a percent from nothing, or time is up.
-COMPARE, AT_MOST, PRECISE = (100, 800, 0.004) if DEPTH else (24, 96, 0.004)
+# Candidates are tried in this many imagined deals a round, for so many rounds. Those two standard
+# errors behind the leader drop out, so that only close decisions take long.
+SCREEN, ROUNDS = (32, 4) if DEPTH else (12, 2)
+# The best and the move played are then compared, this many deals at a time.
+COMPARE, AT_MOST = (100, 800) if DEPTH else (24, 96)
+PRECISE = 0.004  # a standard error that tells half a percent from nothing
+OPEN_HANDS = 48 if DEPTH else 12  # imagined deals to judge a position with both hands known
 FIRST_PLAYER = 0.475  # what the critic gives whoever begins, on average over 20,000 deals
 TAU = 0.03  # how far the network's own preference counts when picking the best alternative
 
@@ -134,12 +136,16 @@ class Analyst:
         judged = np.where(mover == me, 1.0, -1.0) * self.value(g, flags)
         return 0.5 + 0.5 * np.where(result == UNDECIDED, judged, result)
 
-    def chance(self, state, player: int, seed: int = 0) -> float:
-        """How likely ``player`` is to win from here, with both hands known."""
+    def chance(self, state, player: int, seed: int = 0, first: int = -1) -> float:
+        """How likely ``player`` is to win from here, with both hands known.
+
+        ``first`` is the action to begin with: ``judge`` knows a good one. By default it is the
+        network's favourite, and where that is poor the position looks worse than it is.
+        """
         if state.phase == e.OVER:
             return 0.5 + 0.5 * outcome(state, player)
         luck = np.random.default_rng(seed).random((OPEN_HANDS, N_CARDS))
-        mine = float(self._results(state, -1, luck, face_up=True).mean())
+        mine = float(self._results(state, first, luck, face_up=True).mean())
         return mine if state.turn == player else 1 - mine
 
     def luck(self, state, action: int) -> float | None:
@@ -190,26 +196,38 @@ class Analyst:
                 return None
             logits = self.policy.logits(o.globals, o.flags, o.act, o.act_flag, o.act_card)
             top = np.argsort(-logits, kind="stable")[:CANDIDATES]
-            for deals, keep in (SCREEN, FINALISTS), (CLOSER, 1):
-                luck = rng.random((deals, N_CARDS))
-                chances = np.array([self._results(claimed, a, luck).mean() for a in o.ids[top]])
-                top = top[np.argsort(-(2 * chances + TAU * logits[top]), kind="stable")[:keep]]
-            best = int(o.ids[top[0]])
+            best = int(o.ids[self._pick(claimed, o.ids, logits, top, rng)])
             if best == action and not claims:
                 return Verdict(BEST, 0.0, [], action)
 
         # Compare on new deals: the ones used for choosing flatter whatever was chosen.
-        gaps, error = np.empty(0), 1.0
-        while len(gaps) < AT_MOST and error > PRECISE:
+        gaps = np.empty(0)
+        while len(gaps) < AT_MOST:
             luck = rng.random((COMPARE, N_CARDS))
             gap = self._results(claimed if best >= 0 else state, best, luck)
             gaps = np.append(gaps, gap - self._results(state, action, luck))
-            error = gaps.std() / len(gaps) ** 0.5
-        loss = float(gaps.mean())
+            loss, error = float(gaps.mean()), gaps.std() / len(gaps) ** 0.5
+            if error <= max(PRECISE, loss / 10) or loss + 2 * error < GRADES[-1][0]:
+                break  # known well enough, or surely nothing
         if loss < max(error, GRADES[-1][0]):  # too little to be sure of
             return Verdict(BEST, 0.0, [], best)
         grade = next(name for least, name in GRADES if loss >= least)
         return Verdict(grade, loss, claims + self._line(claimed, best), best)
+
+    def _pick(self, state, ids, logits, tried, rng) -> int:
+        """Index into ``ids`` of the strongest of the actions ``tried``."""
+        won = np.empty((len(tried), 0))
+        for _ in range(ROUNDS):
+            luck = rng.random((SCREEN, N_CARDS))
+            won = np.hstack([won, [self._results(state, a, luck) for a in ids[tried]]])
+            score = won.mean(axis=1) + TAU / 2 * logits[tried]
+            lead = np.argmax(score)
+            error = (won[lead] - won).std(axis=1) / won.shape[1] ** 0.5
+            close = score[lead] - score <= 2 * np.maximum(error, 0.002)
+            tried, won, score = tried[close], won[close], score[close]
+            if len(tried) == 1:
+                break
+        return tried[np.argmax(score)]
 
     def _line(self, state, action) -> list[dict]:
         """``action`` described, together with where a lifted card would go."""

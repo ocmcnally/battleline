@@ -71,9 +71,10 @@ the search above, for three separate questions:
 - **Who is winning?** Both hands are taken as they are and only the order of the decks is imagined.
   48 deals are played on for 12 decisions, then judged by the critic.
 - **How good was the move?** Only what its player could see counts, so all hidden cards are imagined.
-  The network's eight favourite actions are tried in 32 deals and the best three in 96 more. The
-  winner is then compared with the move played in *new* deals, because the first ones flatter
-  whichever came out on top: 100 at a time, until the standard error is 0.4 points or after 800. Drawing
+  The network's eight favourite actions are tried in 32 deals at a time, up to 128, and those clearly
+  behind drop out. The winner is then compared with the move played in *new* deals, because the first
+  ones flatter whichever came out on top: 100 at a time, until the standard error is 0.4 points (or a
+  tenth of a larger loss) or after 800. Drawing
   with a Flag still to claim is compared with claiming it first.
 - **How lucky was the draw?** Both hands are taken as they are. The critic judges the position after the
   card that came and after every other card that could have come; luck is the difference from their

@@ -74,6 +74,7 @@ def test_drawing_instead_of_claiming_the_winning_flag_is_a_blunder():
     assert verdict.loss == 1
     assert verdict.better == [{"kind": "claim", "flag": 2}]
     assert analyst().judge(s, e.A_CLAIM + 2) is None
+    assert analyst().chance(s, 0, first=e.A_CLAIM + 2) == 1
 
 
 def test_luck_evens_out_over_the_cards_that_could_have_come():

@@ -41,7 +41,10 @@ def calibrate(seed: int):
     chances = []
     while not game.over:
         if game.state.phase == PLAY and rng.random() < 0.12:
-            chances.append(analyst().chance(game.state, 0, seed))
+            action = Bot("veteran", seed=seed).choose(game)
+            verdict = analyst().judge(game.state, action, seed)
+            first = verdict.best if verdict else -1
+            chances.append(analyst().chance(game.state, 0, seed, first))
         game.play(game.turn, bot.choose(game))
     return [(c, 0.5 if game.winner is None else float(game.winner == 0)) for c in chances]
 
