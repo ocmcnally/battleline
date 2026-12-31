@@ -72,3 +72,30 @@ def test_drawing_instead_of_claiming_the_winning_flag_is_a_blunder():
     assert verdict.loss == 1
     assert verdict.better == [{"kind": "claim", "flag": 2}]
     assert analyst().judge(s, e.A_CLAIM + 2) is None
+
+
+def test_luck_evens_out_over_the_cards_that_could_have_come():
+    draws = 0
+    for s in positions(80, seed=4):
+        for d in range(2):
+            n = int(s.deck_n[d])
+            if s.phase != e.DRAW or not n or s.known_top[:, d].max():
+                continue
+            each = []
+            for i in range(n):
+                t = s.copy()
+                t.deck[d, [i, n - 1]] = s.deck[d, [n - 1, i]]
+                each.append(analyst().luck(t, e.A_DECK + d))
+            assert abs(sum(each)) < 1e-4
+            draws += len(set(each)) > 1
+    assert draws > 5
+
+
+def test_a_card_put_back_with_scout_is_not_luck():
+    s = next(s for s in positions(300, seed=6) if s.known_top[:, 0].max() and s.phase != e.OVER)
+    assert analyst().luck(s, e.A_DECK) == 0
+
+
+def test_only_draws_are_lucky():
+    game = Game()
+    assert analyst().luck(game.state, game.view(0)["legal"][0]["id"]) is None

@@ -66,7 +66,7 @@ and 84 ms at most on one core of an Apple laptop; without numba, 64 ms and 398 m
 
 After a game, the review page shows who was winning at each turn and grades every decision
 (`battleline/ai/analysis.py`, run in the background by `server/review.py`). It uses the same parts as
-the search above, for two separate questions:
+the search above, for three separate questions:
 
 - **Who is winning?** Both hands are taken as they are and only the order of the decks is imagined.
   48 deals are played on for 12 decisions, then judged by the critic.
@@ -74,6 +74,9 @@ the search above, for two separate questions:
   The network's eight favourite actions are tried in 24 deals. The best of them is then compared with
   the move played in 96 *new* deals, because the first 24 flatter whichever came out on top. Drawing
   with a Flag still to claim is compared with claiming it first.
+- **How lucky was the draw?** Both hands are taken as they are. The critic judges the position after the
+  card that came and after every other card that could have come; luck is the difference from their
+  average. A card returned with Scout is no luck. The opening hands are compared with an average deal.
 
 The difference in winning chance, less one standard error, sets the grade: from 2 points "fine", from 5
 "loose", from 10 "mistake", from 20 "blunder", and otherwise "best". There are no grades for brilliance,
@@ -95,8 +98,15 @@ since the analysis cannot find moves that General's network would not consider.
 
   The same network plays these games out, so this shows that the numbers are consistent, not that
   the network's idea of good play is right.
-- **Players**: per game Recruit gave away 0.44 wins, Veteran 0.32 and General 0.07. General is
-  flattered, as it chooses its moves in much the same way.
+- **Players**, 72 games between bots: per turn Recruit gave away 2.1 points on average, Veteran 1.1
+  and General 0.1. The summary compares a player with these. General is flattered, as it chooses its
+  moves in much the same way. Averages hide a wide spread: half of Veteran's games were under 0.2.
+- **Luck**, 400 games of Veteran against itself: each point of luck was worth 1.00 points of winning.
+  Players more than 40 points lucky won 91% of their games, those more than 40 unlucky 12%, and
+  those within 5 points of even 53%. Half of all games were decided by less than 21 points of luck.
+
+`TYPICAL` in `client/src/game/ReviewPanel.tsx` and `FIRST_PLAYER` in `analysis.py` belong to these
+weights and need measuring again when the weights change.
 
 ## Opponents
 

@@ -168,10 +168,21 @@ export interface Verdict {
   better: Omit<GameEvent, "by">[];
 }
 
+/** What one drawn card was worth to its player next to the average card, in chance of winning. */
+export interface Draw {
+  turn: number;
+  event: number;
+  by: Side;
+  luck: number;
+}
+
 export interface Review {
   /** 1 once everything is worked out. */
   progress: number;
   /** My chance of winning in each frame of the replay, with both hands known. */
   chances: (number | null)[];
   moves: Verdict[];
+  /** How much the opening hands favored me. */
+  deal_luck: number | null;
+  draws: Draw[];
 }

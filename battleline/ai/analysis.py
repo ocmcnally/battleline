@@ -1,10 +1,12 @@
-"""How good was that move? Chances of winning, and a grade for every decision in a game.
+"""How good was that move, and how lucky was that card? Chances of winning, a grade for every
+decision, and what each draw was worth.
 
-Two questions are kept apart:
+Three questions are kept apart:
 
 * ``chance``: who is winning, with both hands face up? Only the order of the decks is unknown.
 * ``judge``: how much did a move give away, going by what its player could see? The hidden cards
   are imagined afresh many times, as in ``search.py``, so nobody is blamed for bad luck.
+* ``luck``: how much better was the card drawn than the average card that could have come?
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ BEST = "best"
 
 CANDIDATES = 8  # alternatives considered, the network's favourites
 SCREEN, COMPARE, OPEN_HANDS = (24, 96, 48) if DEPTH else (12, 24, 12)  # imagined deals
+FIRST_PLAYER = 0.475  # what the critic gives whoever begins, on average over 20,000 deals
 TAU = 0.03  # how far the network's own preference counts when picking the best alternative
 
 
@@ -76,6 +79,29 @@ def _copy(state):
     return s[0]
 
 
+@njit(cache=True, nogil=True)
+def _draw_each(root, action, cards, state, g, flags, result, mover):
+    """Take the draw ``action`` once for each of ``cards``, as if that card lay on top."""
+    me, d = root.turn, action - e.A_DECK
+    for k in range(len(cards)):
+        state[0] = root
+        s = state[0]
+        top = s.deck_n[d] - 1
+        for i in range(top):
+            if s.deck[d, i] == cards[k]:
+                s.deck[d, i] = s.deck[d, top]
+        s.deck[d, top] = cards[k]
+        e.apply(s, action)
+        ft.auto_claim(s)
+        mover[k] = s.turn
+        result[k] = UNDECIDED
+        if s.phase == e.OVER:
+            result[k] = outcome(s, me)
+            continue
+        for p in range(2):
+            ft.observe(s, s.turn if p == 0 else 1 - s.turn, g[p, k], flags[p, k])
+
+
 @dataclass(frozen=True)
 class Verdict:
     grade: str
@@ -110,6 +136,35 @@ class Analyst:
         luck = np.random.default_rng(seed).random((OPEN_HANDS, N_CARDS))
         mine = float(self._results(state, -1, luck, face_up=True).mean())
         return mine if state.turn == player else 1 - mine
+
+    def luck(self, state, action: int) -> float | None:
+        """What the card drawn by ``action`` was worth to its player, in chance of winning.
+
+        Zero is the average over every card that could have come, so luck evens out in the long
+        run. Both hands are known, and the critic judges each case. None if this is no draw.
+        """
+        if not e.A_DECK <= action < e.A_RETURN:
+            return None
+        d = action - e.A_DECK
+        if state.known_top[:, d].max() > 0:
+            return 0.0  # somebody put this card here with Scout
+        cards = state.deck[d, : state.deck_n[d]].astype(np.int64)
+        n = len(cards)
+        g = np.zeros((2, n, ft.N_GLOBAL), np.float32)
+        flags = np.zeros((2, n, e.N_FLAGS, ft.N_FLAG), np.float32)
+        result, mover = np.empty(n), np.empty(n, np.int64)
+        _draw_each(state, int(action), cards, e.new_states(1), g, flags, result, mover)
+        judged = np.where(mover == state.turn, 1.0, -1.0) * self.value(g, flags)
+        chances = 0.5 + 0.5 * np.where(result == UNDECIDED, judged, result)
+        return float(chances[-1] - chances.mean())
+
+    def deal_luck(self, state) -> float:
+        """How much the opening hands favor the player to move, next to an average deal."""
+        g = np.zeros((2, 1, ft.N_GLOBAL), np.float32)
+        flags = np.zeros((2, 1, e.N_FLAGS, ft.N_FLAG), np.float32)
+        for p in range(2):
+            ft.observe(state, state.turn if p == 0 else 1 - state.turn, g[p, 0], flags[p, 0])
+        return float(0.5 + 0.5 * self.value(g, flags)[0]) - FIRST_PLAYER
 
     def judge(self, state, action: int, seed: int = 0) -> Verdict | None:
         """Grade ``action``. None if there was nothing to decide."""

@@ -157,6 +157,10 @@ def test_a_finished_game_can_be_reviewed(api):
     assert len(review["chances"]) == len(frames)
     assert review["chances"][-1] == 0  # resigned
     assert any(move["by"] == "me" for move in review["moves"])
+    assert abs(review["deal_luck"]) < 0.5
+    events = api.get(f"/api/rooms/{room}/replay", headers=ANN).json()["events"]
+    drawn = [i for i, event in enumerate(events) if event["kind"] == "draw"]
+    assert [draw["event"] for draw in review["draws"]] == drawn
 
 
 def run_room(terms, scenario):
