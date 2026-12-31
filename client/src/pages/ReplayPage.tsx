@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Card, sortHand } from "../game/cards";
 import { ChanceChart } from "../game/ChanceChart";
-import { DECISIVE, GRADE_NAMES, GradeMark, gradeOf, GRADES, isFlaw, LIMITS, percent, WINNING } from "../game/grades";
+import { DECISIVE, GRADE_NAMES, GradeMark, gradeOf, GRADES, isFlaw, LIMITS, percent } from "../game/grades";
 import { byTurn, ReviewPanel, type Tab } from "../game/ReviewPanel";
 import { describeTurn, marksOf, tacticIn, turnsOf } from "../game/story";
 import { Score } from "../game/Score";
@@ -25,7 +25,7 @@ export function ReplayPage({ roomId }: { roomId: string }) {
   const beside = useMedia("(min-width: 1100px)"); // otherwise the panel covers the table
   const [tab, setTab] = useState<Tab>("summary");
   const [open, setOpen] = useState(beside);
-  const { review, failed } = useReview(roomId);
+  const { review, error: stopped } = useReview(roomId);
 
   useEffect(() => {
     api<Replay>("GET", `/api/rooms/${roomId}/replay`).then(setReplay, (e: Error) => setError(e.message));
@@ -111,7 +111,7 @@ export function ReplayPage({ roomId }: { roomId: string }) {
           onTab={setTab}
           turns={turns}
           review={review}
-          failed={failed}
+          error={stopped}
           names={{ me: "You", opp: names.opp }}
           at={at}
           onChoose={(n) => {
@@ -190,7 +190,7 @@ function Explanation({ onClose }: { onClose: () => void }) {
           <li key={grade}>
             <GradeMark grade={grade} /> <b>{GRADE_NAMES[grade]}</b>:{" "}
             {grade === "missed"
-              ? `gave away ${DECISIVE * 100}% or more, and with it a chance of winning of at least ${WINNING * 100}%`
+              ? `gave away ${DECISIVE * 100}% or more, when the best move would have put its player ahead`
               : grade === "only"
               ? `the best, when all others tried gave away ${DECISIVE * 100}% or more`
               : grade === "best"

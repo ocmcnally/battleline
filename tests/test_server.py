@@ -189,6 +189,17 @@ def test_analysis_as_a_game_is_played_matches_analysis_afterwards():
     assert during.seen_by(0)["chances"][-1] in (0, 1)
 
 
+def test_the_best_draw_is_worth_what_the_card_played_was():
+    game, bot = Game(order=list(range(N_CARDS))), Bot("recruit", seed=2)
+    while len(game.actions) < 12:
+        game.play(game.turn, bot.choose(game))
+    moves = finish(Review(game))["moves"]
+    pairs = [(a, b) for a, b in itertools.pairwise(moves) if a["turn"] == b["turn"]]
+    assert len(pairs) > 3
+    for play, draw in pairs:
+        assert draw["chance"] == pytest.approx(play["chance"] - play["loss"], abs=0.0011)
+
+
 def test_analysis_stands_still_while_a_bot_thinks(monkeypatch):
     monkeypatch.setattr(review, "STAND_STILL", 60)
     game, bot = Game(order=list(range(N_CARDS))), Bot("recruit", seed=1)

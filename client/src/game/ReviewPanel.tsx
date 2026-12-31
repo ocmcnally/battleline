@@ -33,13 +33,13 @@ export function byTurn(moves: Verdict[]): Map<number, TurnVerdict> {
 }
 
 export function ReviewPanel({
-  tab, onTab, turns, review, failed, names, at, onChoose, onExplain, onClose,
+  tab, onTab, turns, review, error, names, at, onChoose, onExplain, onClose,
 }: {
   tab: Tab;
   onTab: (tab: Tab) => void;
   turns: GameEvent[][];
   review: Review | null;
-  failed: boolean;
+  error: string | null;
   names: Names;
   at: number;
   onChoose: (turn: number) => void;
@@ -47,7 +47,7 @@ export function ReviewPanel({
   onClose: () => void;
 }) {
   const graded = useMemo(() => byTurn(review?.moves ?? []), [review]);
-  const working = !failed && (!review || review.progress < 1);
+  const working = !error && (!review || review.progress < 1);
   const nothing =
     at === 0 ? "Choose a turn to see them."
     : turns[at - 1]?.every((e) => e.kind === "resign" || e.kind === "timeout") ? "The game ended here, without a move."
@@ -63,7 +63,7 @@ export function ReviewPanel({
         ))}
         <button type="button" className="text-button close" onClick={onClose}>Close</button>
       </header>
-      {failed && <p className="error">The analysis isn't available.</p>}
+      {error && <p className="error">The analysis has stopped. {error}</p>}
       {working && <p role="status">Analysing… {Math.round((review?.progress ?? 0) * 100)}%{tab === "summary" && graded.size > 0 && ". So far:"}</p>}
       {tab === "moves" ? (
         <>

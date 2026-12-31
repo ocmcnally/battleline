@@ -59,6 +59,7 @@ function sentence(w: Fact, by: Side, name: string): ReactNode {
         <>
           No Troop card {other} could hold beats this {formation} at {flag(w.flag)}
           {w.held.length > 0 && <>: {player} {mine ? "hold" : "holds"} {list(w.held, "and")}</>}.
+          {w.tactics > 0 && <> A Tactics card could still take it, in {percent(w.tactics)} of possible hands.</>}
         </>
       );
     case "prepares":
@@ -71,14 +72,14 @@ function sentence(w: Fact, by: Side, name: string): ReactNode {
     case "beatable":
       return (
         <>
-          It completes a {formation} at {flag(w.flag)}, but {list(w.cards, "or")} would beat it. {mine ? name : "You"}{" "}
+          It completes a {formation} at {flag(w.flag)}, but {other} could still take it with {list(w.cards, "or")}, and
           would have {w.cards.length > 1 ? "one of them" : "it"} in {percent(w.chance)} of possible hands.
         </>
       );
     case "exposed":
       return (
         <>
-          {mine ? name : "You"} could claim {flag(w.flag)} next turn with a Troop card in {percent(w.chance)} of possible
+          {mine ? name : "You"} could claim {flag(w.flag)} next turn in {percent(w.chance)} of possible
           hands, instead of {percent(w.instead)}.
         </>
       );

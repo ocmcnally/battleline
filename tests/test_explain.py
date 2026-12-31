@@ -70,7 +70,7 @@ def the_owners_game():
 def test_the_owners_question_has_an_answer():
     s = the_owners_game()
     assert explained(s, play("yellow-8", 3), play("purple-2", 1)) == [
-        {"kind": "safe", "flag": 2, "formation": "Host", "held": ["yellow-1", "blue-1"]},
+        {"kind": "safe", "flag": 2, "formation": "Host", "held": ["yellow-1", "blue-1"], "tactics": 0.0},
         {"kind": "prepares", "flag": 7, "cards": ["purple-2"], "card": "yellow-8"},
     ]
 
@@ -163,6 +163,20 @@ def test_cards_that_claim_next_turn_are_found_by_playing_them():
                         assert answer[f, c]
                         ready += 1
     assert ready > 20 and exposed > 20
+
+
+def test_tactics_cards_count_towards_what_the_opponent_could_claim():
+    s = table({1: "red-2 blue-2 green-9", 2: "yellow-1"}, {1: "blue-8 red-8", 2: "green-1 green-2"},
+              "purple-1 orange-1", "darius purple-4", last=1)  # fmt: skip
+    s.deck[1, :3] = [parse(c) for c in ("fog", "deserter", "scout")]
+    s.deck_n[1] = 3
+    a = survey(s, 0)
+    leader = [parse("alexander"), parse("darius")]
+    assert a.exposed[0, leader].all()  # a wild card completes their side
+    assert not a.exposed[0, parse("scout")]
+    assert held_chance(s, 0, np.array(leader[1:])) == 1 / 4  # they hold one of four
+    s.tactics_played[1] = 1  # one ahead, so they may not play any
+    assert not survey(s, 0).exposed[:, N_TROOPS:].any()
 
 
 def test_the_chance_of_a_card_counts_hands():

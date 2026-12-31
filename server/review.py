@@ -108,10 +108,34 @@ class Review:
         for job in self._jobs():
             job.cancel()
 
+    def _levels(self) -> dict[int, float]:
+        """The chance of winning before each decision, by event, as its player could tell.
+
+        Every decision is judged in deals of its own, so two in a row would not quite agree. But
+        nothing is learned between playing a card and choosing a deck, so the best draw is worth
+        exactly what the card played was. The first estimate of a turn stands for all of it, until
+        a card is drawn.
+        """
+        levels, now, last = {}, None, None
+        for turn, event, _, job in self._moves:
+            if turn != last or self._played.events[event - 1].kind == "draw":
+                now = None
+            last, verdict = turn, _result(job)
+            if verdict is None:
+                if self._played.events[event].kind != "claim":
+                    now = None
+                continue
+            if verdict.chance is not None:
+                settled = verdict.certain or now is None
+                levels[event] = verdict.chance if settled else now
+            now = levels[event] - verdict.loss if event in levels else None
+        return levels
+
     def seen_by(self, me: int) -> dict:
         """What is known so far. ``chances`` has a null for each position still to come."""
         jobs = self._jobs()
         chances = [_result(job) for job in self._chances]
+        levels = self._levels()
         moves = [
             {
                 "turn": turn,
@@ -120,7 +144,7 @@ class Review:
                 "loss": round(verdict.loss, 3),
                 "better": verdict.better,
                 "only": verdict.only,
-                "chance": verdict.chance and round(verdict.chance, 3),
+                "chance": _round(levels.get(event)),
                 "options": [
                     {"steps": o.steps, "loss": round(o.loss, 3), "played": o.played, "why": o.why}
                     for o in verdict.options
@@ -155,6 +179,10 @@ def _chance_for_seat_0(state, seed: int, judged: Future | None) -> float:
     if verdict and verdict.certain:
         return float(state.turn == 0)
     return _analyst().chance(state, 0, seed, verdict.best if verdict else -1)
+
+
+def _round(chance: float | None) -> float | None:
+    return None if chance is None else round(chance, 3)
 
 
 def _result(job: Future):
