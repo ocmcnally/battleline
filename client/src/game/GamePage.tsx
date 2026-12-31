@@ -10,6 +10,7 @@ import { Clock } from "./Clock";
 import { History, Steps } from "./History";
 import { describeTurn, latestTurn, marksOf, tacticIn, turnsOf } from "./story";
 import { Decks, Table } from "./Table";
+import { useDrawing } from "./useDrawing";
 import { useKeys } from "./useKeys";
 import { usePast } from "./usePast";
 import { useRoom } from "./useRoom";
@@ -73,6 +74,7 @@ function Game({ room, connected, error, send }: GameProps) {
   const tactic = useMemo(() => tacticIn(pointedOut), [pointedOut]);
   const drawn = useMemo(() => new Set(mine.filter((e) => e.kind === "draw").map((e) => e.card)), [mine]);
   const hand = useMemo(() => sortHand(shown.hand, sort), [shown.hand, sort]);
+  useDrawing(root, drawn);
 
   const count = useRef(events.length);
   useEffect(() => {
