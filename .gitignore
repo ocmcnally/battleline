@@ -19,6 +19,9 @@ client/dist/
 # Training output
 runs/
 
+# Local ratings and games
+/data/
+
 .DS_Store
 .context/
 .claude/settings.local.json

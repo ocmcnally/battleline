@@ -15,8 +15,10 @@ cd client && npm install && npm run dev           # app on :5173
 
 For one process, run `npm run build` and open `:8000`; the server hosts the built client.
 
-Without any settings you get guest play. For Google sign-in and ratings, fill in `.env` and
-`client/.env.local` from the `.env.example` files.
+Without any settings you get guest play, with ratings against the computer kept in
+`data/battleline.sqlite3`. For Google sign-in and rated games between people, fill in `.env` and
+`client/.env.local` from the `.env.example` files, and run the SQL in `supabase/migrations/` on the
+Supabase project.
 
 ## Layout
 
@@ -26,6 +28,7 @@ Without any settings you get guest play. For Google sign-in and ratings, fill in
 | `battleline/game.py` | One game: checked moves, what each player may see, replayable records |
 | `battleline/ai/` | Bots, the features they see, and the trained weights (`policy.npz`) |
 | `server/` | Rooms, clocks, matches, sign-in, ratings (FastAPI and WebSockets) |
+| `supabase/migrations/` | Tables and permissions for the Supabase project |
 | `client/` | React app. Holds no rules: the server sends the list of legal actions |
 | `training/` | Self-play training and head-to-head evaluation |
 
@@ -50,3 +53,11 @@ cp runs/mine/policy-00500.npz battleline/ai/policy.npz    # use it in the game
 ```
 
 [docs/AI.md](docs/AI.md) explains the method and how strong the result is.
+
+New weights make a new bot, which has no rating yet. Measure it and commit `server/bot_ratings.json`:
+
+```sh
+python -m training.rate_bots
+```
+
+[docs/RATINGS.md](docs/RATINGS.md) explains the ratings, and how to export the games people played.

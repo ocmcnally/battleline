@@ -11,15 +11,17 @@ import logging
 import random
 import secrets
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from fastapi import WebSocket
 
 from battleline import Game, IllegalAction
 from battleline.ai.bot import LEVELS, Bot
 
-from . import ratings
+from . import computer, ratings
 from .auth import User
+from .bots import identity
+from .storage import Unavailable
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +31,7 @@ MAX_BOT_ROOMS = 5  # per player; older ones that nobody is watching are dropped
 OWNER_AWAY = 60  # seconds a table stays on offer after its owner's connection drops
 KEEP_FINISHED = 15 * 60
 KEEP_ABANDONED = 2 * 60 * 60
+BOT_GAME_WAITS = 24 * 60 * 60  # a player who does nothing for this long loses to the computer
 
 settlements: set[asyncio.Task] = set()  # rating updates under way; these outlive their room
 
@@ -68,6 +71,9 @@ class Feed:
 class Seat:
     user: User
     bot: Bot | None = None
+    level: str = ""
+    identity: str = ""  # which version of the bot this is; see ``bots.py``
+    rating: dict | None = None
     sockets: dict[WebSocket, Feed] = field(default_factory=dict)
     last_seen: float = field(default_factory=time.monotonic)
     points: int = 0
@@ -89,9 +95,10 @@ class Room:
         self.seats = [Seat(creator)]
         self.game: Game | None = None
         self.games_played = 0
-        self.rating_changes: list[dict] | None = None
+        self.rating_changes: list[dict | None] | None = None
         self._turn_began = 0.0
         self._tasks: set[asyncio.Task] = set()
+        self._settling: asyncio.Task | None = None
         self._clock: asyncio.TimerHandle | None = None
         self._closed = False
 
@@ -108,7 +115,8 @@ class Room:
 
     def add_bot(self, level: str) -> None:
         name = {"recruit": "Recruit", "veteran": "Veteran", "general": "General"}[level]
-        self.seats.append(Seat(User(f"bot-{level}", name, True), bot=Bot(level)))
+        user = User(f"bot-{level}", name, True)
+        self.seats.append(Seat(user, bot=Bot(level), level=level, identity=identity(level)))
 
     def start(self, first: int | None = None) -> None:
         """Deal a game. The winner of the last game starts; otherwise chance decides."""
@@ -120,6 +128,7 @@ class Room:
             seat.wants_rematch = False
             seat.remaining_ms = self.terms.time_ms or 0
         self._turn_began = time.monotonic()
+        self._spawn(self._look_up_ratings(self.game))
         self._after_action()
 
     def close(self) -> None:
@@ -134,7 +143,32 @@ class Room:
         idle = time.monotonic() - self.touched
         if any(s.sockets for s in self.seats):
             return False
-        return idle > (KEEP_FINISHED if self.status == "over" else KEEP_ABANDONED)
+        if self.status == "over":
+            return idle > KEEP_FINISHED
+        return idle > (BOT_GAME_WAITS if self.against_bot else KEEP_ABANDONED)
+
+    @property
+    def against_bot(self) -> bool:
+        return self.seats[-1].bot is not None
+
+    @property
+    def at_stake(self) -> bool:
+        """Whether leaving now means losing: a bot game in which the player has played a card."""
+        return (
+            self.against_bot
+            and self.status == "playing"
+            and any(event.player == 0 for event in self.game.events)
+        )
+
+    def deserted(self) -> bool:
+        """The bot has waited long enough. (If the bot itself hangs, nobody loses.)"""
+        idle = time.monotonic() - self.touched
+        return self.at_stake and self.game.turn == 0 and idle > BOT_GAME_WAITS
+
+    def lose_by_leaving(self) -> None:
+        self.game.forfeit(0, "abandon")
+        self._after_action()
+        self._notify()
 
     # ── Player requests ──────────────────────────────────────────────────────
 
@@ -193,17 +227,51 @@ class Room:
         winner = self.game.winner
         for i, seat in enumerate(self.seats):
             seat.points += WIN_POINTS if i == winner else self.game.flags_won(i)
-        if self.terms.rated and self.terms.category:
+        if self.terms.rated and (self.against_bot or self.terms.category):
             task = asyncio.get_running_loop().create_task(self._settle(self.game))
+            self._settling = task
             settlements.add(task)
             task.add_done_callback(settlements.discard)
             task.add_done_callback(self._reap)
 
     async def _settle(self, game: Game) -> None:
-        ids = [s.user.id for s in self.seats]
-        changes = await ratings.settle(ids, game.winner, self.terms.category)
+        if self.against_bot:
+            me, bot = self.seats
+            name = f"{self.id}-{self.games_played}"
+            change = await computer.settle(name, me.user, bot.level, bot.identity, 0, game)
+            changes = change and [change, None]
+        else:
+            ids = [s.user.id for s in self.seats]
+            changes = await ratings.settle(ids, game.winner, self.terms.category)
         if changes and self.game is game:
             self.rating_changes = changes
+            for seat, change in zip(self.seats, changes, strict=True):
+                if change:
+                    seat.rating = change["after"]
+            await self.broadcast()
+
+    async def _look_up_ratings(self, game: Game) -> None:
+        if self._settling:
+            await asyncio.wait([self._settling])  # or the last game would be missing
+        if self.against_bot:
+            me, bot = self.seats
+            try:
+                found = [
+                    await computer.player(me.user.id),
+                    (await computer.current_bots())[bot.level],
+                ]
+            except Unavailable as error:
+                log.warning("no ratings against the computer: %s", error)
+                return
+        else:
+            category = self.terms.category
+            found = [
+                None if s.user.guest else await ratings.lookup(s.user.id, category)
+                for s in self.seats
+            ]
+        if self.game is game and not game.over:
+            for seat, rating in zip(self.seats, found, strict=True):
+                seat.rating = rating
             await self.broadcast()
 
     async def _bot_turn(self, game: Game) -> None:
@@ -297,7 +365,8 @@ class Room:
             ],
             "points": {"me": self.seats[me].points, "opp": other.points},
             "rematch": {"me": self.seats[me].wants_rematch, "opp": other.wants_rematch},
-            "ratings": self.rating_changes
+            "ratings": {"me": self.seats[me].rating, "opp": other.rating},
+            "rating_changes": self.rating_changes
             and {"me": self.rating_changes[me], "opp": self.rating_changes[opp]},
             "clock": self._clock_view(me),
         }
@@ -402,11 +471,14 @@ class Lobby:
     def open_with_bot(self, creator: User, terms: Terms, level: str) -> Room:
         if level not in LEVELS:
             raise ValueError("Unknown opponent.")
-        old = [r for r in self.rooms.values() if r.seat_of(creator.id) == 0 and r.seats[-1].bot]
+        old = [r for r in self.rooms.values() if r.seat_of(creator.id) == 0 and r.against_bot]
+        old.sort(key=lambda r: r.at_stake)  # a game that would be lost by it goes last
         for room in old[: max(0, len(old) + 1 - MAX_BOT_ROOMS)]:
             if not room.seats[0].sockets:
+                if room.at_stake:
+                    room.lose_by_leaving()
                 self.remove(room)
-        room = self.open(creator, terms)
+        room = self.open(creator, replace(terms, rated=True))
         room.add_bot(level)
         room.start()
         return room
@@ -451,5 +523,7 @@ class Lobby:
 
     def sweep(self) -> None:
         for room in list(self.rooms.values()):
-            if room.stale():
+            if room.deserted():
+                room.lose_by_leaving()
+            elif room.stale():
                 self.remove(room)

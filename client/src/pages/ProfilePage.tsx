@@ -1,50 +1,71 @@
 import { useEffect, useState } from "react";
+import { useApi } from "../lib/api";
+import { showRating } from "../lib/rating";
 import { useSession } from "../lib/session";
-import { CATEGORIES, saveName } from "../lib/supabase";
+import { CATEGORIES, saveName, supabase } from "../lib/supabase";
+import type { ComputerRating, ComputerRatings } from "../protocol";
 import { Page } from "./Page";
 
 export function ProfilePage() {
-  const { profile, signedIn, refreshProfile, signOut } = useSession();
+  const api = useApi();
+  const { profile, signedIn, name: guestName, setGuestName, refreshProfile, signOut } = useSession();
   const [name, setName] = useState(profile?.name ?? "");
   const [note, setNote] = useState<string | null>(null);
+  const [computer, setComputer] = useState<ComputerRating | null>(null);
   useEffect(() => setName(profile?.name ?? ""), [profile]);
-  if (!signedIn) return <Page title="Profile"><p>Sign in to keep a name and a rating.</p></Page>;
-  if (!profile) return <Page title="Profile"><p>Loading…</p></Page>;
+  useEffect(() => {
+    api<ComputerRatings>("GET", "/api/ratings").then((r) => setComputer(r.me), () => setComputer(null));
+  }, [api, signedIn]);
+  if (signedIn && !profile) return <Page title="Profile"><p>Loading…</p></Page>;
   return (
-    <Page title={profile.name}>
-      <form
-        className="copy"
-        onSubmit={(e) => {
-          e.preventDefault();
-          saveName(profile.id, name.trim()).then(
-            () => refreshProfile().then(() => setNote("Saved.")),
-            () => setNote("That name could not be saved."),
-          );
-        }}
-      >
+    <Page title={profile?.name ?? "Profile"}>
+      {profile ? (
+        <form
+          className="copy"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveName(profile.id, name.trim()).then(
+              () => refreshProfile().then(() => setNote("Saved.")),
+              () => setNote("That name could not be saved."),
+            );
+          }}
+        >
+          <label className="field">
+            Name
+            <input value={name} maxLength={20} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <button className="button" disabled={!name.trim() || name.trim() === profile.name}>Save</button>
+        </form>
+      ) : (
         <label className="field">
           Name
-          <input value={name} maxLength={20} onChange={(e) => setName(e.target.value)} />
+          <input value={guestName} maxLength={20} onChange={(e) => setGuestName(e.target.value)} />
         </label>
-        <button className="button" disabled={!name.trim() || name.trim() === profile.name}>Save</button>
-      </form>
+      )}
       {note && <p role="status">{note}</p>}
-      <table className="ranking">
-        <thead><tr><th>Clock</th><th>Rating</th><th>Games</th></tr></thead>
+      <table className="ranking ratings">
+        <thead><tr><th>Games</th><th>Rating</th><th>Played</th></tr></thead>
         <tbody>
-          {CATEGORIES.map((c) => {
-            const r = profile.ratings[c];
-            return (
-              <tr key={c}>
-                <td>{c}</td>
-                <td>{r ? `${r.rating}${r.provisional ? "?" : ""}` : "–"}</td>
-                <td>{r?.games ?? 0}</td>
-              </tr>
-            );
-          })}
+          <Row label="Against the computer" rating={computer} />
+          {profile && CATEGORIES.map((c) => <Row key={c} label={c} rating={profile.ratings[c]} />)}
         </tbody>
       </table>
-      <button type="button" className="text-button" onClick={() => void signOut()}>Sign out</button>
+      {!signedIn && (
+        <p className="muted">
+          Your rating belongs to this browser.{supabase && " Sign in to play rated games against people."}
+        </p>
+      )}
+      {signedIn && <button type="button" className="text-button" onClick={() => void signOut()}>Sign out</button>}
     </Page>
+  );
+}
+
+function Row({ label, rating }: { label: string; rating: ComputerRating | null }) {
+  return (
+    <tr>
+      <td>{label}</td>
+      <td>{rating ? showRating(rating) : "–"}</td>
+      <td>{rating?.games ?? 0}</td>
+    </tr>
   );
 }

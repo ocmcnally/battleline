@@ -26,7 +26,7 @@ def category_for(time_ms: int | None) -> str | None:
     return "blitz" if time_ms < 10 * 60_000 else "rapid"
 
 
-def _client() -> httpx.AsyncClient:
+def connect() -> httpx.AsyncClient:
     key = config.SUPABASE_SERVICE_KEY
     return httpx.AsyncClient(
         base_url=f"{config.SUPABASE_URL}/rest/v1",
@@ -56,11 +56,13 @@ async def _write(client: httpx.AsyncClient, user_id: str, category: str, row: di
     reply.raise_for_status()
 
 
-async def _retry(request, *args):
+async def retry(request, *args):
     for delay in RETRY_DELAYS:
         try:
             return await request(*args)
         except httpx.HTTPError as error:
+            if isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 404:
+                raise  # such as a table that isn't there
             log.warning("ratings request failed, trying again: %s", error)
             await asyncio.sleep(delay)
     return await request(*args)
@@ -70,11 +72,11 @@ async def _write_all(client: httpx.AsyncClient, ids: list[str], category: str, o
     """Write every row, or put back the old ones. The rows are absolute, so repeating is safe."""
     try:
         for user_id, row in zip(ids, new, strict=True):
-            await _retry(_write, client, user_id, category, row)
+            await retry(_write, client, user_id, category, row)
     except httpx.HTTPError:
         for user_id, row in zip(ids, old, strict=True):
             try:
-                await _retry(_write, client, user_id, category, row)
+                await retry(_write, client, user_id, category, row)
             except httpx.HTTPError as error:
                 log.error("could not restore %s ratings of %s: %s", category, user_id, error)
         raise
@@ -91,7 +93,7 @@ async def lookup(user_id: str, category: str | None) -> dict | None:
     if not category or not config.ACCOUNTS_ENABLED:
         return None
     try:
-        async with _client() as client:
+        async with connect() as client:
             return _shown(await _read(client, user_id, category))
     except (httpx.HTTPError, LookupError) as error:
         log.warning("rating lookup failed: %s", error)
@@ -106,8 +108,8 @@ async def settle(ids: list[str], winner: int | None, category: str) -> list[dict
     if not config.ACCOUNTS_ENABLED:
         return None
     try:
-        async with _settling, _client() as client:
-            old = [await _retry(_read, client, user_id, category) for user_id in ids]
+        async with _settling, connect() as client:
+            old = [await retry(_read, client, user_id, category) for user_id in ids]
             new = []
             for seat, me in enumerate(old):
                 them = old[1 - seat]
