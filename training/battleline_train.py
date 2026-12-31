@@ -24,7 +24,7 @@ except ImportError:
     DataLoader = None
     TensorDataset = None
 
-from battleline import BattleLineGame, TacticsCard
+from old_battleline import BattleLineGame, TacticsCard
 from game_loader import load_human_games
 from game_saver import save_game
 from server.serializer import game_view
@@ -247,7 +247,7 @@ def _run_greedy_games(n_games: int) -> List[Tuple]:
     import sys, os, random
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import numpy as np
-    from battleline import BattleLineGame, TacticsCard, ai_choose_move
+    from old_battleline import BattleLineGame, TacticsCard, ai_choose_move
     from battleline_features import encode, legal_mask, legal_troop_moves, legal_all_moves
     from utils import compute_value, avg_formation_quality, claim_formation_bonus, opponent_claim_penalty
 
@@ -408,7 +408,7 @@ def _run_games(args: tuple) -> List[Tuple]:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import torch
     import numpy as np
-    from battleline import BattleLineGame, TacticsCard, SUITS
+    from old_battleline import BattleLineGame, TacticsCard, SUITS
     from battleline_features import BattleLineNet, POLICY_DIM, encode, legal_mask, legal_all_moves, legal_draw_moves, to_tensor
     from utils import compute_value, avg_formation_quality, claim_formation_bonus, opponent_claim_penalty, tactics_draw_penalty
 
@@ -840,7 +840,7 @@ def evaluate_vs_greedy(model, n_games: int = 100) -> float:
 
     Alternates sides to remove first-move bias.
     """
-    from battleline import ai_choose_move
+    from old_battleline import ai_choose_move
 
     model.eval()
     wins = 0

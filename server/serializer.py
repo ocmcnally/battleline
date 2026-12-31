@@ -1,6 +1,6 @@
 """Convert BattleLineGame objects to player-POV JSON dicts for WebSocket transport."""
 
-from battleline import BattleLineGame, Card, WildCard, UnassignedWild, TacticsCard
+from old_battleline import BattleLineGame, Card, WildCard, UnassignedWild, TacticsCard
 
 
 def serialize_card(card) -> dict:

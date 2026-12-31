@@ -5,7 +5,7 @@ import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch
-from battleline import BattleLineGame, Card
+from old_battleline import BattleLineGame, Card
 from battleline_features import (
     BattleLineNet,
     legal_troop_moves,

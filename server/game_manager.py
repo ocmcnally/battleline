@@ -2,7 +2,7 @@
 
 import time
 import uuid
-from battleline import (
+from old_battleline import (
     BattleLineGame, Card, WildCard, UnassignedWild, TacticsCard, SUITS,
 )
 
