@@ -1,0 +1,15 @@
+"""Settings from the environment."""
+
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "")
+ACCOUNTS_ENABLED = bool(SUPABASE_URL and SUPABASE_SERVICE_KEY)
+
+# Comma-separated origins allowed to call the API from another host. The built client is served
+# from this server, so the default is none.
+ALLOWED_ORIGINS = [o for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o]
