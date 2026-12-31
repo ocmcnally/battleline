@@ -70,6 +70,7 @@ export function Home() {
           <nav>
             <a className="text-button" href="#/rules">Rules</a>
             <a className="text-button" href="#/ranking">Ranking</a>
+            <a className="text-button" href="#/statistics">Statistics</a>
             <a className="text-button" href="#/profile">{session.signedIn ? session.name : "Profile"}</a>
             {supabase && !session.signedIn && (
               <button type="button" className="text-button" onClick={() => void session.signIn()}>

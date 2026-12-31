@@ -173,6 +173,34 @@ those were missed. It takes about a second of processor time per game.
 `TYPICAL` in `client/src/game/ReviewPanel.tsx` and `FIRST_PLAYER` in `analysis.py` belong to these
 weights and need measuring again when the weights change.
 
+## General statistics
+
+The Statistics page shows what happens when General plays itself: how good each card is, which deck it
+draws from, how games end. `training/gather_statistics.py` plays the games and writes
+`client/src/statistics.json`, which records the bot, the number of games and a standard error for
+every number. Run it again after the network changes:
+
+```sh
+caffeinate -i python -m training.gather_statistics --games 800
+```
+
+Playing takes hours. The games are kept in `runs/statistics/`, so that an interrupted run carries on
+where it stopped, and a change to what is measured needs no new games.
+
+- **What a card is worth** is not how often its player won, since players who are losing play different
+  cards. Instead, every draw is judged once for each card that could have come, with both hands
+  known. The critic does this for every draw. It is up to 2.5 points off about some Tactics cards (Fog
+  7.5 instead of 5.0), so two draws a game are also played out to the end for every card, and the
+  average difference is added. `critic` in the file holds the uncorrected numbers.
+- **Going first and first moves** are played out to the end by the network alone, which is quick
+  enough for the many games that such small differences need. General's own games, with the luck of
+  the draw taken off each result, say 46.8% ± 2.9 for going first, next to 47.8% ± 0.7.
+- **Opening hands** are judged by the critic. Playing 20,000 of them out gave the same: the best tenth
+  won 13.2 points more than average, and the critic had said 13.1.
+- **Ranks**: cards share a rank unless one is better by more than two standard errors.
+
+All this describes General against General. Another player may get more, or less, out of a card.
+
 ## Opponents
 
 | Level | Player |

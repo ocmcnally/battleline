@@ -118,3 +118,65 @@ legend { padding: 0; margin-bottom: 0.25rem; font-weight: 600; }
   .choice span { min-height: 5.3em; font-size: 0.875rem; }
   .masthead .stack .emblem { display: block; }
 }
+
+/* ── Statistics ── */
+.statistic > * + * { margin-top: 0.8rem; }
+.statistic h2 { margin-top: 2.6rem; }
+.statistic h3 { margin-top: 1.4rem; }
+.statistic :is(.bar, .whisker, .zero) { position: absolute; }
+.statistic .bar { background: #6d8088; } /* light enough for the margin of error to show on it */
+
+.bars { --card-w: 34px; list-style: none; }
+.page .bars { padding: 0; }
+.page .bars li { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 7.4rem; align-items: center; gap: 0 0.9rem; margin: 0; padding: 0.4rem 0; border-top: 1px solid var(--line); }
+.page .bars.with-art li { grid-template-columns: auto minmax(0, 13rem) minmax(0, 1fr) 7.4rem; }
+.page .bars li:has(.rank) { grid-template-columns: 1.4rem minmax(0, 14rem) minmax(0, 1fr) 7.4rem; }
+.page .bars.with-art li:has(.rank) { grid-template-columns: 1.4rem auto minmax(0, 11.5rem) minmax(0, 1fr) 7.4rem; }
+.bars .rank { font-size: 1.3rem; font-stretch: 78%; font-weight: 800; }
+.bars .art { display: flex; gap: 3px; }
+.bars .what { line-height: 1.25; }
+.bars .what small { display: block; color: var(--ink-soft); }
+.bars .track { position: relative; height: 1.5rem; }
+.bars .bar { top: 0.35rem; bottom: 0.35rem; border-radius: 0 3px 3px 0; }
+.bars .bar.below { border-radius: 3px 0 0 3px; }
+.bars .zero { top: 0; bottom: 0; width: 1px; background: var(--ink); }
+.bars .whisker { top: calc(50% - 1px); height: 2px; background: var(--ink); }
+.statistic .number { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.statistic .number small { color: var(--ink-soft); }
+
+.columns-plot { position: relative; display: flex; gap: 2px; padding-top: 1.6rem; }
+.column { flex: 1; min-width: 0; }
+.shaft { position: relative; height: 11rem; }
+.shaft .bar { left: 50%; width: min(24px, 80%); transform: translateX(-50%); border-radius: 3px 3px 0 0; }
+.shaft .bar.below { border-radius: 0 0 3px 3px; }
+.column.over .bar { background: var(--ink); }
+.shaft .whisker { left: calc(50% - 1px); width: 2px; background: var(--ink); }
+.value-label { position: absolute; left: 50%; transform: translateX(-50%); padding-bottom: 2px; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.tick { height: 1.5rem; padding-top: 0.2rem; font-size: 0.9rem; text-align: center; white-space: nowrap; }
+.tick .pennant-art { width: min(100%, 2.4rem); margin-inline: auto; }
+.tick:has(svg) { height: auto; }
+.columns-plot .grid { position: absolute; inset: 1.6rem 0 auto; height: 11rem; pointer-events: none; }
+.columns-plot .grid span { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+.columns-plot .grid .base { border-color: var(--ink); }
+.columns-plot .grid small { position: absolute; bottom: 0; left: 0; color: var(--ink-soft); }
+.tip { position: absolute; z-index: 2; top: -1.2rem; width: 9rem; transform: translateX(-50%); padding: 0.3rem 0.6rem; background: var(--ink); color: #fff; border-radius: 3px; font-size: 0.9rem; line-height: 1.3; text-align: center; pointer-events: none; }
+.tip span { display: block; }
+.chart details { margin-top: 0.3rem; font-size: 0.95rem; }
+.chart summary { width: max-content; }
+.chart th + th, .chart td + td { text-align: right; }
+
+.page .facts { list-style: none; }
+.page .facts li { display: grid; grid-template-columns: 7.4rem minmax(0, 1fr); gap: 1rem; align-items: baseline; margin: 0; padding: 0.45rem 0; border-top: 1px solid var(--line); }
+.facts .number b { font-size: 1.3rem; }
+
+@media (max-width: 600px) {
+  .page .bars li, .page .bars.with-art li { grid-template-columns: minmax(0, 1fr) auto; }
+  .page .bars.with-art li { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .page .bars li:has(.rank) { grid-template-columns: 1.1rem minmax(0, 1fr) auto; }
+  .page .bars.with-art li:has(.rank) { grid-template-columns: 1.1rem auto minmax(0, 1fr) auto; }
+  .bars .track { grid-row: 2; grid-column: 1 / -1; height: 1.1rem; margin-top: 0.2rem; }
+  .bars .bar { top: 0.2rem; bottom: 0.2rem; }
+  .bars { --card-w: 28px; }
+  .shaft, .columns-plot .grid { height: 9rem; }
+  .value-label { font-size: 0.72rem; font-stretch: 80%; letter-spacing: -0.02em; }
+}
