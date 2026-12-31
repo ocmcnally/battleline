@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import type { User } from "./types";
-import { supabase, getOrCreateProfile, profileRatings } from "./lib/supabase";
+import { supabase, getOrCreateProfile, profileRatings } from "./lib/oldSupabase";
 import { useGameSocket } from "./hooks/useGameSocket";
 import LandingPage from "./components/LandingPage";
 import LobbyPage from "./components/LobbyPage";

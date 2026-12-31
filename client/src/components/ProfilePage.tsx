@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import type { User, RatingCategory } from "../types";
-import { fetchProfile, profileRatings } from "../lib/supabase";
+import { fetchProfile, profileRatings } from "../lib/oldSupabase";
 
 interface Props {
   user:     User;

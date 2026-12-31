@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { supabase } from "../lib/supabase";
+import { supabase } from "../lib/oldSupabase";
 
 export default function LandingPage() {
   const [loading, setLoading] = useState(false);

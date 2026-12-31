@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import type { RatingCategory } from "../types";
-import { fetchLeaderboard, type LeaderboardEntry } from "../lib/supabase";
+import { fetchLeaderboard, type LeaderboardEntry } from "../lib/oldSupabase";
 
 interface Props {
   onBack: () => void;
