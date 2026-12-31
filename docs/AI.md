@@ -86,26 +86,28 @@ would not consider.
 
 `python -m training.check_analysis` measures whether this can be trusted. With the first weights:
 
-- **Calibration**, 2,773 positions from 500 games of Veteran against itself: positions given 25% were
-  won 23% of the time, 55% won 53%, 75% won 71%, 85% won 77% and 97% won 95%.
-- **Grades against the truth**, 24 games between bots. The graded move and the suggested one were
+- **Calibration**, 4,010 positions from 720 games of Veteran against itself: positions given 7% were
+  won 8% of the time, 32% won 30%, 50% won 49%, 69% won 70% and 92% won 90%.
+- **Grades against the truth**, 48 games between bots. The graded move and the suggested one were
   played out to the end 200 times on new deals, without the critic:
 
   | Grade | Moves | Loss shown | Loss when played out |
   | --- | --- | --- | --- |
-  | Fine (a sample) | 13 | 4.7% | 5.5% ± 1.5 |
-  | Loose | 28 | 8.6% | 7.9% ± 0.8 |
-  | Mistake | 10 | 14.8% | 17.1% ± 2.3 |
-  | Blunder | 10 | 45.8% | 48.0% ± 7.5 |
+  | Good (half of them) | 123 | 1.1% | 1.0% ± 0.4 |
+  | Fine (half of them) | 111 | 3.2% | 3.4% ± 0.4 |
+  | Loose | 66 | 6.7% | 7.2% ± 0.6 |
+  | Mistake | 26 | 13.1% | 14.4% ± 1.2 |
+  | Blunder | 22 | 40.9% | 42.1% ± 5.5 |
 
   The same network plays these games out, so this shows that the numbers are consistent, not that
-  the network's idea of good play is right.
-- **Players**, 72 games between bots: per turn Recruit gave away 2.1 points on average, Veteran 1.1
-  and General 0.1. The summary compares a player with these. General is flattered, as it chooses its
-  moves in much the same way. Averages hide a wide spread: half of Veteran's games were under 0.2.
-- **Luck**, 400 games of Veteran against itself: each point of luck was worth 1.00 points of winning.
-  Players more than 40 points lucky won 91% of their games, those more than 40 unlucky 12%, and
-  those within 5 points of even 53%. Half of all games were decided by less than 21 points of luck.
+  the network's idea of good play is right. A single small loss can still be wrong: 44% of the "good"
+  moves showed no loss when played out, though 200 games are too few to settle one move.
+- **Repeatability**: a second analysis with other imagined deals gave the same grade 96% of the time.
+- **Players**, the same 48 games: per turn Recruit gave away 2.1% on average, Veteran 1.4% and General
+  0.2%. The summary compares a player with these. General is flattered, as it chooses its moves in much
+  the same way.
+- **Luck**, 720 games of Veteran against itself: each point of luck was worth 0.94 points of winning.
+  Players more than 40 points lucky won 84% of their games, those more than 40 unlucky 9%.
 
 `TYPICAL` in `client/src/game/ReviewPanel.tsx` and `FIRST_PLAYER` in `analysis.py` belong to these
 weights and need measuring again when the weights change.
