@@ -4,7 +4,7 @@ import numpy as np
 
 from battleline import Game
 from battleline import engine as e
-from battleline.ai.analysis import Option, Verdict, shuffle_decks
+from battleline.ai.analysis import Analyst, Option, Verdict, shuffle_decks
 from battleline.ai.bot import analyst
 from battleline.cards import N_CARDS
 from tests.test_search import positions, shuffle_hidden
@@ -134,3 +134,36 @@ def test_the_only_move_leaves_every_other_far_behind():
     assert not verdict(0, 0.09, 0.3).only
     assert not verdict(0, 0.1, 0.3, played=1).only
     assert not verdict(0).only
+
+
+def test_a_strong_preference_cannot_hide_a_clearly_better_action(monkeypatch):
+    chances = {0: 0.5, 1: 0.53, 2: 0.4}
+    monkeypatch.setattr(
+        Analyst, "_results", lambda self, state, action, luck: np.full(len(luck), chances[action])
+    )
+    ids, logits = np.arange(3), np.array([20.0, 0.0, 5.0])
+    pick = analyst()._pick(None, ids, logits, ids, np.random.default_rng(0))
+    assert pick[0] == 1
+    np.testing.assert_allclose(pick[1], [0.03, 0, 0.13])
+
+
+def test_a_suggestion_names_the_flags_it_wins():
+    mask = np.zeros(e.N_ACTIONS, np.int8)
+    winning = 0
+    for s in positions(150, seed=8):
+        if s.phase != e.PLAY:
+            continue
+        e.legal_mask(s, mask)
+        for action in np.flatnonzero(mask[: e.A_TACTIC]):
+            t = s.copy()
+            e.apply(t, int(action))
+            named = [step["flag"] for step in analyst()._line(s, int(action))[1:]]
+            if t.phase == e.OVER:
+                continue
+            legal = np.zeros(e.N_ACTIONS, np.int8)
+            e.legal_mask(t, legal)
+            can_claim = np.flatnonzero(legal[e.A_CLAIM : e.A_CLAIM + e.N_FLAGS]).tolist()
+            assert set(named) >= set(can_claim)
+            assert bool(named) == bool(can_claim)
+            winning += bool(named)
+    assert winning > 3

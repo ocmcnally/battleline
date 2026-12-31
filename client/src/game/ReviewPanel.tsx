@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { GameEvent, Review, Side, Verdict } from "../protocol";
 import { CardToken, cardName, parseTroop } from "./cards";
-import { GRADE_NAMES, GradeMark, gradeOf, GRADES, isFlaw, percent } from "./grades";
+import { GRADE_NAMES, type Grade, GradeMark, gradeOf, GRADES, isFlaw, percent } from "./grades";
 import { Lines } from "./Lines";
 import { describeTurn } from "./story";
 
@@ -16,17 +16,17 @@ interface TurnVerdict {
   turn: number;
   by: Side;
   loss: number;
-  /** Some decision in it had only one good answer, and this was it. */
-  only: boolean;
+  grade: Grade;
 }
 
 const whole = (loss: number) => Math.round(loss * 100);
 
 export function byTurn(moves: Verdict[]): Map<number, TurnVerdict> {
   const turns = new Map<number, TurnVerdict>();
-  for (const v of moves) {
-    const t = turns.get(v.turn) ?? { turn: v.turn, by: v.by, loss: 0, only: false };
-    turns.set(v.turn, { ...t, loss: t.loss + v.loss, only: t.only || v.only });
+  for (const { turn, by } of moves) {
+    if (turns.has(turn)) continue;
+    const verdicts = moves.filter((v) => v.turn === turn);
+    turns.set(turn, { turn, by, loss: verdicts.reduce((sum, v) => sum + v.loss, 0), grade: gradeOf(verdicts) });
   }
   return turns;
 }
@@ -90,7 +90,7 @@ function Moves({
     const turn = turns[n];
     if (!turn) return <span />;
     const verdict = graded.get(n);
-    const grade = verdict && gradeOf(verdict.loss, verdict.only);
+    const grade = verdict?.grade;
     const now = at === n + 1;
     return (
       <button type="button" ref={now ? current : undefined} aria-current={now ? "step" : undefined} onClick={() => onChoose(n + 1)}>
@@ -195,7 +195,7 @@ function Summary({
           {GRADES.map((grade) => (
             <tr key={grade}>
               <th scope="row"><GradeMark grade={grade} /> {GRADE_NAMES[grade]}</th>
-              {(["me", "opp"] as const).map((side) => <td key={side}>{of(side).filter((t) => gradeOf(t.loss, t.only) === grade).length}</td>)}
+              {(["me", "opp"] as const).map((side) => <td key={side}>{of(side).filter((t) => t.grade === grade).length}</td>)}
             </tr>
           ))}
         </tbody>
@@ -217,7 +217,7 @@ function Summary({
             {costly.map((t) => (
               <li key={t.turn}>
                 <button type="button" onClick={() => onChoose(t.turn + 1)}>
-                  <GradeMark grade={gradeOf(t.loss)} /> <b>{percent(t.loss)}</b>
+                  <GradeMark grade={t.grade} /> <b>{percent(t.loss)}</b>
                   <span>You {describeTurn(turns[t.turn].filter((e) => e.kind !== "draw"))}</span>
                 </button>
               </li>

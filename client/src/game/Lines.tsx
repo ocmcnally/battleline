@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Verdict } from "../protocol";
-import { GradeMark, gradeOf, percent } from "./grades";
+import { GradeMark, gradeOfOption, percent } from "./grades";
 import { describeTurn } from "./story";
 
 const KEY = "battleline.lines";
@@ -35,7 +35,7 @@ export function Lines({ verdicts }: { verdicts: Verdict[] }) {
             {shown.map((o, i) => (
               <li key={i} className={o.played ? "played" : ""}>
                 <b>{percent(Math.max(0, v.chance! - o.loss))}</b>
-                <GradeMark grade={gradeOf(o.loss, o.played && v.only)} />
+                <GradeMark grade={gradeOfOption(o, v)} />
                 <span>
                   {describeTurn(o.steps, true)}
                   {o.played && <em> (played)</em>}

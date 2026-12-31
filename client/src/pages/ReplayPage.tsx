@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Card, sortHand } from "../game/cards";
 import { ChanceChart } from "../game/ChanceChart";
-import { GRADE_NAMES, GradeMark, gradeOf, GRADES, isFlaw, LIMITS, percent } from "../game/grades";
+import { GRADE_NAMES, GradeMark, gradeOf, GRADES, isFlaw, LIMITS, percent, WINNING } from "../game/grades";
 import { byTurn, ReviewPanel, type Tab } from "../game/ReviewPanel";
 import { describeTurn, marksOf, tacticIn, turnsOf } from "../game/story";
 import { Score } from "../game/Score";
@@ -147,7 +147,7 @@ function Verdicts({ verdicts, draws, events }: { verdicts: Verdict[]; draws: Dra
 function Judgement({ verdicts }: { verdicts: Verdict[] }): ReactNode {
   const worst = verdicts.reduce((a, b) => (b.loss > a.loss ? b : a));
   const loss = verdicts.reduce((sum, v) => sum + v.loss, 0);
-  const grade = gradeOf(loss, worst.only);
+  const grade = gradeOf(verdicts);
   return (
     <>
       <GradeMark grade={grade} /> {GRADE_NAMES[grade]}
@@ -183,7 +183,9 @@ function Explanation({ onClose }: { onClose: () => void }) {
         {GRADES.map((grade) => (
           <li key={grade}>
             <GradeMark grade={grade} /> <b>{GRADE_NAMES[grade]}</b>:{" "}
-            {grade === "only"
+            {grade === "missed"
+              ? `gave away ${LIMITS.mistake * 100}% or more, and with it a chance of winning of at least ${WINNING * 100}%`
+              : grade === "only"
               ? `the best, when all others tried gave away ${LIMITS.mistake * 100}% or more`
               : grade === "best"
                 ? `gave away less than ${LIMITS.good * 100}% of the chance of winning`
