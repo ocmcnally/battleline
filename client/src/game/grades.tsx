@@ -1,12 +1,14 @@
 import type { Verdict } from "../protocol";
 
 /** The least a decision or a turn gives away to earn each grade, as in `battleline/ai/analysis.py`. */
-export const LIMITS = { best: 0, good: 0.005, fine: 0.01, loose: 0.02, mistake: 0.1, blunder: 0.2 };
+export const LIMITS = { best: 0, good: 0.005, fine: 0.01, loose: 0.02, mistake: 0.05, blunder: 0.2 };
 export type Grade = "only" | "missed" | keyof typeof LIMITS;
 /** Best first. */
 export const GRADES: Grade[] = ["only", "best", "good", "fine", "loose", "mistake", "missed", "blunder"];
 /** From this chance of winning a position counts as won. */
 export const WINNING = 0.75;
+/** What must hang on a move for it to be the only one, or a missed win. */
+export const DECISIVE = 0.1;
 
 /** Goes by the tenth of a percent that is shown, so that 2.0% is never graded as less than 2%. */
 const bySize = (loss: number) =>
@@ -14,7 +16,7 @@ const bySize = (loss: number) =>
 
 /** A win was there for the taking, and it was let go. */
 const missedWin = ({ chance, loss }: Verdict) =>
-  chance !== null && chance >= WINNING && chance - loss < WINNING && loss >= LIMITS.mistake;
+  chance !== null && chance >= WINNING && chance - loss < WINNING && loss >= DECISIVE;
 
 /** The grade of one or more decisions taken together. */
 export function gradeOf(verdicts: Verdict[]): Grade {
@@ -27,7 +29,7 @@ export const gradeOfOption = (option: Verdict["options"][number], v: Verdict): G
   option.played ? gradeOf([v]) : bySize(option.loss);
 
 /** Worth pointing out on the table and the chart. Smaller losses would crowd out the turns that mattered. */
-export const isFlaw = (loss: number) => loss >= 0.05;
+export const isFlaw = (loss: number) => loss >= LIMITS.mistake;
 
 export const GRADE_NAMES: Record<Grade, string> = {
   only: "Only move", best: "Best", good: "Good", fine: "Fine", loose: "Loose", mistake: "Mistake", missed: "Missed win",

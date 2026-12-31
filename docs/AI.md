@@ -83,7 +83,7 @@ the search above, for three separate questions:
   average. A card returned with Scout is no luck. The opening hands are compared with an average deal.
 
 The difference in winning chance sets the grade: from half a point "good", from 1 point "fine", from 2
-"loose", from 10 "mistake" and from 20 "blunder". Anything less, or less than the standard error, is
+"loose", from 5 "mistake" and from 20 "blunder". Anything less, or less than the standard error, is
 "best". It is the "only move" if every other action tried gave away 10 points or more. It is a "missed win"
 if at least 10 points went and a chance of 75% or more with them. The other actions
 are listed with their chances too; those that dropped out early are rougher. There are no grades for brilliance, since the analysis cannot find moves that General's network
@@ -150,7 +150,7 @@ those were missed. It takes about a second of processor time per game.
   won 8% of the time, 32% won 30%, 50% won 49%, 69% won 70% and 92% won 90%.
 - **Grades against the truth**, 48 games between bots. The graded move and the suggested one were
   played out to the end 200 times on new deals, without the critic. "Fine" then meant 2 to 5 points and
-  "loose" 5 to 10:
+  "loose" 5 to 10, "mistake" 10 to 20:
 
   | Grade | Moves | Loss shown | Loss when played out |
   | --- | --- | --- | --- |
