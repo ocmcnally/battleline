@@ -12,18 +12,20 @@ interface Props {
   marks?: Marks;
   /** The Tactics card played in the turn that `marks` points out. */
   tactic?: CardId | null;
+  /** Where a stronger move was possible, as `side:flag`. */
+  advised?: Set<string>;
   /** Set for a moment when the opponent plays a Tactics card, to show it large. */
   announced?: CardId | null;
 }
 
 /** The nine Flags with both sides' cards, and the two decks at either end of the line. */
-export function Table({ view, turn, marks, tactic, announced }: Props) {
+export function Table({ view, turn, marks, tactic, advised, announced }: Props) {
   const phone = useMedia(PHONE); // phones have no room at the ends; see `Decks`
   return (
     <section className="table" aria-label="Battle line">
       {!phone && <DeckPile deck="troops" view={view} turn={turn} />}
       {view.flags.map((flag, i) => (
-        <FlagColumn key={i} index={i} flag={flag} turn={turn} marks={marks} />
+        <FlagColumn key={i} index={i} flag={flag} turn={turn} marks={marks} advised={advised} />
       ))}
       {!phone && <DeckPile deck="tactics" view={view} turn={turn} />}
       {!phone && tactic && <div className="tactic-note"><Tactic card={tactic} /></div>}
@@ -55,8 +57,8 @@ export function Decks({ view, turn }: { view: View; turn?: Turn }) {
 const isEnvironment = (card: CardId | null) => card === "fog" || card === "mud";
 
 function FlagColumn({
-  index, flag, turn, marks,
-}: { index: number; flag: Flag; turn?: Turn; marks?: Marks }) {
+  index, flag, turn, marks, advised,
+}: { index: number; flag: Flag; turn?: Turn; marks?: Marks; advised?: Set<string> }) {
   const [over, setOver] = useState(false);
   const open = turn?.flags.has(index) ?? false;
   const claimable = turn?.claims.has(index) ?? false;
@@ -68,6 +70,8 @@ function FlagColumn({
     open && "open",
     open && over && "over",
     marks?.struck.has(index) && "struck",
+    advised?.has(`me:${index}`) && "advised-me",
+    advised?.has(`opp:${index}`) && "advised-opp",
   ].filter(Boolean).join(" ");
   const markerClass = [
     "marker",

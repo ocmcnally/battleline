@@ -56,6 +56,42 @@ first training run (iteration 441) playing its first choice:
 | General, with numba | 1,000 | 62.0% ± 1.4 |
 | General, without numba | 3,000 | 54.3% ± 0.8 |
 
+## Judging positions and moves
+
+After a game, the review page shows who was winning at each turn and grades every decision
+(`battleline/ai/analysis.py`, run in the background by `server/review.py`). It uses the same parts as
+the search above, for two separate questions:
+
+- **Who is winning?** Both hands are taken as they are and only the order of the decks is imagined.
+  48 deals are played on for 12 decisions, then judged by the critic.
+- **How good was the move?** Only what its player could see counts, so all hidden cards are imagined.
+  The network's eight favourite actions are tried in 24 deals. The best of them is then compared with
+  the move played in 96 *new* deals, because the first 24 flatter whichever came out on top. Drawing
+  with a Flag still to claim is compared with claiming it first.
+
+The difference in winning chance, less one standard error, sets the grade: from 2 points "fine", from 5
+"loose", from 10 "mistake", from 20 "blunder", and otherwise "best". There are no grades for brilliance,
+since the analysis cannot find moves that General's network would not consider.
+
+`python -m training.check_analysis` measures whether this can be trusted. With the first weights:
+
+- **Calibration**, 2,773 positions from 500 games of Veteran against itself: positions given 25% were
+  won 23% of the time, 55% won 53%, 75% won 71%, 85% won 77% and 97% won 95%.
+- **Grades against the truth**, 24 games between bots. The graded move and the suggested one were
+  played out to the end 200 times on new deals, without the critic:
+
+  | Grade | Moves | Loss shown | Loss when played out |
+  | --- | --- | --- | --- |
+  | Fine (a sample) | 13 | 4.7% | 5.5% ± 1.5 |
+  | Loose | 28 | 8.6% | 7.9% ± 0.8 |
+  | Mistake | 10 | 14.8% | 17.1% ± 2.3 |
+  | Blunder | 10 | 45.8% | 48.0% ± 7.5 |
+
+  The same network plays these games out, so this shows that the numbers are consistent, not that
+  the network's idea of good play is right.
+- **Players**: per game Recruit gave away 0.44 wins, Veteran 0.32 and General 0.07. General is
+  flattered, as it chooses its moves in much the same way.
+
 ## Opponents
 
 | Level | Player |

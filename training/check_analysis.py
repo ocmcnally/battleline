@@ -21,7 +21,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 from battleline.ai.analysis import BEST, GRADES, Analyst
-from battleline.ai.bot import Bot, _policy, _value
+from battleline.ai.bot import Bot, _policy, _value, analyst
 from battleline.cards import N_CARDS
 from battleline.engine import PLAY
 from battleline.game import Game
@@ -36,11 +36,11 @@ def calibrate(seed: int):
     """A few positions from a game between two equal players, with their chances and the result."""
     rng = np.random.default_rng(seed)
     game = Game(order=rng.permutation(N_CARDS).tolist(), first=seed % 2)
-    bot, analyst = Bot("veteran", seed=seed), Analyst(_policy("network"), _value())
+    bot = Bot("veteran", seed=seed)
     chances = []
     while not game.over:
         if game.state.phase == PLAY and rng.random() < 0.12:
-            chances.append(analyst.chance(game.state, 0, seed))
+            chances.append(analyst().chance(game.state, 0, seed))
         game.play(game.turn, bot.choose(game))
     return [(c, 0.5 if game.winner is None else float(game.winner == 0)) for c in chances]
 
@@ -50,17 +50,16 @@ def study(seed: int):
     levels = PAIRS[seed % len(PAIRS)]
     game = Game(order=rng.permutation(N_CARDS).tolist(), first=seed // len(PAIRS) % 2)
     bots = [Bot(level, seed=seed) for level in levels]
-    analyst = Analyst(_policy("network"), _value())
     to_the_end = Analyst(_policy("network"), _value(), depth=TO_THE_END)
     moves = []
     while not game.over:
         s = game.state
         action = bots[game.turn].choose(game)
-        verdict = analyst.judge(s, action, seed)
+        verdict = analyst().judge(s, action, seed)
         if verdict:
             again = truth = None
             if rng.random() < 0.25:
-                again = analyst.judge(s, action, seed + 10_000).grade
+                again = analyst().judge(s, action, seed + 10_000).grade
             if verdict.grade != BEST and (verdict.grade != "fine" or rng.random() < 0.3):
                 luck = rng.random((PLAYOUTS, N_CARDS))
                 a, b = (to_the_end._results(s, x, luck) for x in (verdict.best, action))

@@ -147,8 +147,31 @@ export interface Past {
   frames: View[];
 }
 
+/** A finished game: the table before each turn and at the end, with both hands. */
 export interface Replay {
   names: { me: string; opp: string };
   frames: View[];
   events: GameEvent[];
+}
+
+export type Grade = "best" | "fine" | "loose" | "mistake" | "blunder";
+
+/** How good one decision was, going by what its player could see. */
+export interface Verdict {
+  turn: number;
+  event: number;
+  by: Side;
+  grade: Grade;
+  /** Chance of winning given away, 0 to 1. */
+  loss: number;
+  /** What would have been stronger. */
+  better: Omit<GameEvent, "by">[];
+}
+
+export interface Review {
+  /** 1 once everything is worked out. */
+  progress: number;
+  /** My chance of winning in each frame of the replay, with both hands known. */
+  chances: (number | null)[];
+  moves: Verdict[];
 }
