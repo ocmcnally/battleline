@@ -5,6 +5,9 @@ import { percent } from "./grades";
 
 const flag = (index: number) => `Flag ${index + 1}`;
 
+/** Counted over 200 games, so a tenth of a percent would claim too much. */
+const roughly = (share: number) => `${Math.round(share * 100)}%`;
+
 /** "red 1", "red 1 or red 2": the last two joined by a word. */
 const list = (cards: CardId[], word: "and" | "or") =>
   cards.map((card, i) => (
@@ -76,11 +79,11 @@ function sentence(w: Fact, by: Side, name: string): ReactNode {
     case "gives_up":
       return <>No Troop card can win {flag(w.flag)} for {player} after this.</>;
     case "wins_flag":
-      if (w.chance === 1) return <>After the other move, {player} {mine ? "win" : "wins"} {flag(w.flag)} only {percent(w.instead)} of the time.</>;
+      if (w.chance === 1) return <>After the other move, {player} {mine ? "win" : "wins"} {flag(w.flag)} only {roughly(w.instead)} of the time.</>;
       return (
         <>
-          Played on from here, {player} {mine ? "win" : "wins"} {flag(w.flag)} {percent(w.chance)} of the time instead
-          of {percent(w.instead)}.
+          Played on from here, {player} {mine ? "win" : "wins"} {flag(w.flag)} {roughly(w.chance)} of the time instead
+          of {roughly(w.instead)}.
         </>
       );
   }
