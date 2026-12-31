@@ -48,6 +48,11 @@ export function ReviewPanel({
 }) {
   const graded = useMemo(() => byTurn(review?.moves ?? []), [review]);
   const working = !failed && (!review || review.progress < 1);
+  const nothing =
+    at === 0 ? "Choose a turn to see them."
+    : turns[at - 1]?.every((e) => e.kind === "resign" || e.kind === "timeout") ? "The game ended here, without a move."
+    : working ? "This turn hasn't been analysed yet."
+    : "There was no choice to make.";
   return (
     <aside className="review-panel" aria-label="Review">
       <header>
@@ -59,16 +64,16 @@ export function ReviewPanel({
         <button type="button" className="text-button close" onClick={onClose}>Close</button>
       </header>
       {failed && <p className="error">The analysis isn't available.</p>}
-      {working && <p role="status">Analysing… {Math.round((review?.progress ?? 0) * 100)}%</p>}
+      {working && <p role="status">Analysing… {Math.round((review?.progress ?? 0) * 100)}%{tab === "summary" && graded.size > 0 && ". So far:"}</p>}
       {tab === "moves" ? (
         <>
           <Moves turns={turns} graded={graded} names={names} at={at} onChoose={onChoose} />
-          <Lines verdicts={review?.moves.filter((v) => v.turn === at - 1) ?? []} names={names} />
+          <Lines verdicts={review?.moves.filter((v) => v.turn === at - 1) ?? []} names={names} nothing={nothing} />
         </>
       ) : (
-        !working && review && (
+        review && graded.size > 0 && (
           <div className="overview">
-            <Summary turns={turns} review={review} graded={graded} names={names} onChoose={onChoose} />
+            <Summary turns={turns} review={review} working={working} graded={graded} names={names} onChoose={onChoose} />
             <button type="button" className="text-button" onClick={onExplain}>How the analysis works</button>
           </div>
         )
@@ -147,10 +152,12 @@ function kindOf(v: Verdict, event: GameEvent): (typeof KINDS)[number] {
 
 /** How both players did over the whole game. */
 function Summary({
-  turns, review, graded, names, onChoose,
+  turns, review, working, graded, names, onChoose,
 }: {
   turns: GameEvent[][];
   review: Review;
+  /** Whether more is to come. Averages are then over the turns graded so far. */
+  working: boolean;
   graded: Map<number, TurnVerdict>;
   names: Names;
   onChoose: (turn: number) => void;
@@ -160,7 +167,8 @@ function Summary({
   const all = [...graded.values()];
   const of = (side: Side) => all.filter((t) => t.by === side);
   const lost = (list: { loss: number }[]) => list.reduce((sum, t) => sum + t.loss, 0);
-  const perTurn = (side: Side) => (lost(of(side)) / Math.max(1, turns.filter((t) => t[0].by === side).length)) * 100;
+  const played = (side: Side) => (working ? of(side) : turns.filter((t) => t[0].by === side)).length;
+  const perTurn = (side: Side) => (lost(of(side)) / Math.max(1, played(side))) * 100;
   const kinds = KINDS.map((kind) => {
     const sum = (side: Side) =>
       moves.filter((v) => v.by === side && kindOf(v, events[v.event]) === kind).reduce((n, v) => n + v.loss, 0);
@@ -177,7 +185,7 @@ function Summary({
   const heads = <><th scope="col">You</th><th scope="col">{names.opp}</th></>;
   return (
     <>
-      <p className="lead">{judgement(perTurn("me"), perTurn("opp"), names.opp)}</p>
+      {!working && <p className="lead">{judgement(perTurn("me"), perTurn("opp"), names.opp)}</p>}
       <section>
         <h3>Winning chance given away per turn</h3>
         <ul className="scale">
