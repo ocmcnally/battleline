@@ -414,19 +414,60 @@
 .final-line .opp { background: #7d9097; }
 .final-line .me { align-self: end; background: var(--ink); }
 
-/* ── Replay ── */
+/* ── Review ── */
 .mini-hand { --card-w: 38px; --h: 54px; display: flex; flex-wrap: wrap; gap: 3px; min-height: 54px; }
-.replay { --fixed: 240px; grid-template-rows: auto 1fr auto; }
+.replay { --fixed: 306px; grid-template-rows: auto 1fr auto; }
 .replay .player.opp { padding-block: 0.5rem; min-height: 72px; }
 .replay .player.opp nav { margin-left: auto; }
-.replay .player.me { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.2rem; }
-.replay .player.me .who { align-self: center; }
-.replay .prompt { flex: 1 1 14rem; }
-.scrubber { flex: 1 0 100%; display: flex; align-items: center; gap: 0.8rem; }
-.scrubber input { flex: 1; min-width: 0; accent-color: var(--ink); }
+.replay .player.me {
+  display: grid;
+  grid-template: "hand account summary" auto "buttons chart chart" 84px / auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem 1.6rem;
+}
+.replay .player.me .who { position: absolute; clip-path: inset(50%); } /* named beside the chart */
+.replay .player.me .mini-hand { grid-area: hand; min-width: 284px; }
+.account { grid-area: account; min-height: 4.4em; align-self: start; line-height: 1.45; }
+.summary { grid-area: summary; align-self: start; border-collapse: collapse; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.summary :is(th, td) { padding: 0 0 0 0.9rem; text-align: left; }
+.summary th { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; padding: 0; }
+.scrubber { grid-area: buttons; display: flex; flex-wrap: wrap; gap: 0.4rem; width: 284px; }
+.scrubber .button { flex: 1 0 auto; padding: 0.35rem 0.8rem; }
+
+.flaw { width: 0.8em; height: 0.8em; overflow: visible; margin-right: 0.15em; stroke: var(--ink); stroke-width: 1.2; vertical-align: -0.03em; }
+.flaw.loose { fill: var(--yellow); }
+.flaw.mistake { fill: var(--orange); }
+.flaw.blunder { fill: var(--red); }
+.grades { list-style: none; }
+
+.chance { grid-area: chart; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.8rem; height: 100%; }
+.odds { display: flex; flex-direction: column; justify-content: space-between; min-width: 6.5rem; }
+.odds > span { display: flex; justify-content: space-between; gap: 0.6rem; }
+.odds > span > span { max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.odds b { font-variant-numeric: tabular-nums; }
+.plot { position: relative; margin-right: 6px; background: var(--north); }
+.plot svg:not(.flaw) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.plot path { vector-effect: non-scaling-stroke; }
+.plot .mine { fill: var(--paper); }
+.plot .even { stroke: var(--ink-soft); stroke-width: 1; stroke-dasharray: 2 4; }
+.plot .line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.spot { position: absolute; width: 12px; height: 12px; margin-left: -6px; line-height: 0; }
+.spot.opp { top: -4px; }
+.spot.me { bottom: -4px; }
+.spot .flaw { display: block; width: 100%; height: 100%; margin: 0; }
+.plot input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; appearance: none; cursor: pointer; }
+.plot input::-webkit-slider-runnable-track { height: 100%; }
+.plot input::-webkit-slider-thumb { appearance: none; width: 3px; height: 100%; background: var(--act); }
+.plot input::-moz-range-track { height: 100%; }
+.plot input::-moz-range-thumb { width: 3px; height: 100%; border: 0; border-radius: 0; background: var(--act); }
+
+.advised-me .side.me, .advised-opp .side.opp { outline: 3px dashed var(--act); outline-offset: -3px; }
 
 /* ── Narrow tables: the hand gets the full width ── */
 @media (max-width: 1099px) {
+  .replay { --fixed: 350px; }
+  .replay .player.me { grid-template: "hand summary" auto "account account" auto "buttons chart" 84px / auto minmax(0, 1fr); }
+  .replay .player.me .summary { justify-self: end; }
   .player.me { grid-template: "who order sort" 44px "hand hand hand" auto / minmax(0, auto) minmax(0, 1fr) auto; }
   .player.me .who { flex-wrap: nowrap; align-self: center; }
   .sort { align-self: center; }
@@ -499,8 +540,18 @@
   .deck-row .deck.ready { background: var(--act-now); color: var(--ink); }
   .deck-row .deck.ready .deck-name { background: none; outline: 0; }
 
-  .replay { --head: auto; }
-  .replay .player.opp { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; }
+  .replay { --head: auto; --spare: calc(100dvh - 412px - var(--card-w) * 2.75 - var(--label-h) * 2); }
+  .replay .player.opp { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 0.6rem; }
+  .replay .player.opp nav { display: flex; justify-content: space-between; width: 100%; font-size: 0.92rem; white-space: nowrap; }
+  .replay .mini-hand { --card-w: 30px; --h: 42px; min-height: 42px; }
+  .summary { font-size: 0.92rem; }
+  .scrubber { flex-wrap: nowrap; }
+  .scrubber .button { padding-inline: 0.5rem; }
+  .replay .player.me { grid-template: "hand" auto "account" auto "chart" 64px "buttons" auto "summary" auto / minmax(0, 1fr); gap: 0.5rem; }
+  .replay .player.me .mini-hand, .scrubber { width: auto; min-width: 0; }
+  .odds { min-width: 0; }
+  .odds > span > span { max-width: 4.5rem; }
+  .account { min-height: 4.4em; font-size: 0.95rem; line-height: 1.4; }
 }
 /* Tall phones have room for numbers as wide as the card, with the emblem underneath. */
 @media (max-width: 760px) and (min-height: 720px) {

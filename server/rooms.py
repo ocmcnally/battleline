@@ -21,6 +21,7 @@ from battleline.ai.bot import LEVELS, Bot
 from . import computer, ratings
 from .auth import User
 from .bots import identity
+from .review import Review
 from .storage import Unavailable
 
 log = logging.getLogger(__name__)
@@ -97,6 +98,7 @@ class Room:
         self.games_played = 0
         self.rating_changes: list[dict | None] | None = None
         self._turn_began = 0.0
+        self._review: Review | None = None
         self._tasks: set[asyncio.Task] = set()
         self._settling: asyncio.Task | None = None
         self._clock: asyncio.TimerHandle | None = None
@@ -123,6 +125,7 @@ class Room:
         first = random.randrange(2) if first is None else first
         self.game = Game(first=first, advanced=self.terms.advanced)
         self.rating_changes = None
+        self._drop_review()
         self.touched = time.monotonic()
         for seat in self.seats:
             seat.wants_rematch = False
@@ -133,6 +136,7 @@ class Room:
 
     def close(self) -> None:
         self._closed = True
+        self._drop_review()
         self._notify()
         if self._clock:
             self._clock.cancel()
@@ -426,36 +430,44 @@ class Room:
 
         The opponent's hands are included only once the game is over.
         """
-        current, number = self.game, self.game_number
-        reveal = current.over
-        record, events = current.record(), list(current.events)
-        game = Game(first=record["first"], advanced=record["advanced"], order=record["order"])
-        actions = iter(record["actions"])
-        frames, by = [], None
-        for event in events:
-            if event.player != by:
-                frames.append(game.view(me, reveal=reveal) | {"legal": []})
-                by = event.player
-            action = next(actions, None)  # a resignation or a lost clock is not an action
-            if action is not None:
-                game.play(game.turn, action)
-        return {"game_number": number, "frames": frames}
+        return {"game_number": self.game_number, "frames": _before_each_turn(self.game, me)}
 
     def replay(self, me: int) -> dict:
-        """Every position of the finished game, with both hands face up."""
+        """The finished game: the table before each turn and at the end, with both hands."""
         finished = self.game  # a rematch may replace it while this runs in a worker thread
-        record = finished.record()
-        game = Game(first=record["first"], advanced=record["advanced"], order=record["order"])
-        frames = [game.view(me, reveal=True)]
-        for action in record["actions"]:
-            game.play(game.turn, action)
-            frames.append(game.view(me, reveal=True))
+        end = finished.view(me, reveal=True) | {"legal": []}
         events = [
             {**e.seen_by(None), "by": "me" if e.player == me else "opp"} for e in finished.events
         ]
-        for frame in frames:
-            frame["legal"] = []
+        frames = [*_before_each_turn(finished, me), end]
         return {"names": self.message(me)["names"], "frames": frames, "events": events}
+
+    def review(self, me: int) -> dict:
+        """The analysis of the finished game as far as it has got. The first call starts it."""
+        if self._review is None:
+            self._review = Review(self.game)
+        return self._review.seen_by(me)
+
+    def _drop_review(self) -> None:
+        if self._review:
+            self._review.cancel()
+            self._review = None
+
+
+def _before_each_turn(current: Game, me: int) -> list[dict]:
+    reveal = current.over
+    record, events = current.record(), list(current.events)
+    game = Game(first=record["first"], advanced=record["advanced"], order=record["order"])
+    actions = iter(record["actions"])
+    frames, by = [], None
+    for event in events:
+        if event.player != by:
+            frames.append(game.view(me, reveal=reveal) | {"legal": []})
+            by = event.player
+        action = next(actions, None)  # a resignation or a lost clock is not an action
+        if action is not None:
+            game.play(game.turn, action)
+    return frames
 
 
 class Lobby:
