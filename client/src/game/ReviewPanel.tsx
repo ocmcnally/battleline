@@ -74,7 +74,10 @@ export function ReviewPanel({
         review && graded.size > 0 && (
           <div className="overview">
             <Summary turns={turns} review={review} working={working} graded={graded} names={names} onChoose={onChoose} />
-            <button type="button" className="text-button" onClick={onExplain}>How the analysis works</button>
+            <p className="more">
+              <button type="button" className="text-button" onClick={onExplain}>How the analysis works</button>
+              <a className="text-button" href="#/statistics">General statistics</a>
+            </p>
           </div>
         )
       )}

@@ -30,7 +30,7 @@ Supabase project.
 | `server/` | Rooms, clocks, matches, sign-in, ratings (FastAPI and WebSockets) |
 | `supabase/migrations/` | Tables and permissions for the Supabase project |
 | `client/` | React app. Holds no rules: the server sends the list of legal actions |
-| `training/` | Self-play training and head-to-head evaluation |
+| `training/` | Self-play training, head-to-head evaluation and the statistics page's numbers |
 
 The engine is plain Python that [numba](https://numba.pydata.org) can compile. Training needs the
 speed, and on the server it lets the strongest bot look further ahead. Everything still works
@@ -58,6 +58,13 @@ New weights make a new bot, which has no rating yet. Measure it and commit `serv
 
 ```sh
 python -m training.rate_bots
+```
+
+The Statistics page describes games between the bots, so gather those again too and commit
+`client/src/statistics.json`:
+
+```sh
+caffeinate -i python -m training.gather_statistics
 ```
 
 [docs/RATINGS.md](docs/RATINGS.md) explains the ratings, and how to export the games people played.

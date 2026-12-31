@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-/** Hash routes: `#/`, `#/game/ID`, `#/join/ID`, `#/replay/ID`, `#/rules`, `#/ranking`, `#/profile`. */
+/** Hash routes: `#/`, `#/game/ID`, `#/join/ID`, `#/replay/ID`, `#/rules`, `#/statistics`, `#/ranking`, `#/profile`. */
 export function useRoute(): string[] {
   const hash = useSyncExternalStore(
     (notify) => {
