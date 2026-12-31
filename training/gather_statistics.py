@@ -50,6 +50,7 @@ KEPT = ROOT / "runs/statistics"
 CANDIDATES = 8  # moves General examines
 MAX_ACTIONS = 600  # two players can pass forever
 TO_THE_END = 400  # decisions; more than any game has
+LAST_TURN = 25  # a player's own; 88% of games are over by then
 STAGES = (5, 10, 15)  # a player's own turns: 1-5, 6-10, 11-15, and the rest
 PLAYOUTS = 24
 PLAYED_OUT = 2  # draws a game that are played out to the end
@@ -258,6 +259,7 @@ def measure(record: dict) -> dict:
 
     for i in rng.integers(len(checks), size=PLAYED_OUT if checks else 0):
         _play_out_draw(t, checks[i], len(checks) / PLAYED_OUT, rng)
+    _measure_tactics_drawn(t, record)
     _measure_end(t, game, path, leads, first_claim)
     won = 0.5 if game.winner is None else float(game.winner == 0)
     return {
@@ -296,6 +298,25 @@ def _measure_draw(t, s, action, turn):
     t.add("took_tactic", "turn", min(turn, 20), value=took)
     t.add("took_tactic", "all", value=took)
     t.add("took_tactic", "held", min(int(s.hand[s.turn, N_TROOPS:].sum()), 3), value=took)
+
+
+def _measure_tactics_drawn(t, record):
+    """Who has drawn a Tactics card by the end of each of their own turns, and how many.
+
+    Scout's draws count too. Every player counts for every turn: after the game is over, they stay
+    at what they had drawn by then. So the share can only rise.
+    """
+    game = Game(order=record["order"])
+    turns = [], []  # each player's own turns in which they drew one
+    for action in record["actions"]:
+        if action == e.A_DECK + 1:
+            turns[game.turn].append(int(game.state.ply) // 2 + 1)
+        game.play(game.turn, action)
+    for mine in turns:
+        for turn in range(1, LAST_TURN + 1):
+            drawn = sum(when <= turn for when in mine)
+            t.add("has_drawn_tactic", turn, value=drawn > 0)
+            t.add("tactics_drawn", turn, value=drawn)
 
 
 def _judged_gap(s) -> float:
@@ -623,6 +644,10 @@ def summarize(parts: list[dict], deals: list[tuple], openings: list[dict]) -> di
         "decks": {
             "took": s.get("took_tactic/all"),
             "took_by_turn": s.list("took_tactic/turn", range(1, 21)),
+            "has_drawn_by_turn": [
+                row | {"cards": s.get("tactics_drawn", row["id"])["value"]}
+                for row in s.list("has_drawn_tactic", range(1, LAST_TURN + 1))
+            ],
             "took_by_held": s.list("took_tactic/held", range(4)),
             "gap": s.corrected("deck", ["all"])[0],
             "gap_by_stage": s.corrected("deck_stage", range(4)),

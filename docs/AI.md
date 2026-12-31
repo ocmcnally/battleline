@@ -231,6 +231,12 @@ where it stopped, and a change to what is measured needs no new games.
 - **Opening hands** are judged by the critic. Playing 20,000 of them out gave the same: the best tenth
   won 13.2 points more than average, and the critic had said 13.1. In General's 800 games good
   hands mattered slightly more than that, 1.3 ± 0.4 times as much, which is within the error.
+- **Who has drawn a Tactics card by turn X** counts a player's own turns and every card from the
+  Tactics deck, also those drawn with Scout. All 1,600 players count at every turn; after a game ends
+  they stay at what they had, so the share never falls.
+- **Shares and effects** must not be confused on the page. `charts.tsx` makes every chart say which it
+  is: a share is a plain percentage with a range, in gray; an effect is signed, in points of winning
+  chance, in blue or red, and says what it is compared with.
 - **Ranks**: cards share a rank unless one is better by more than two standard errors.
 
 All this describes General against General. Another player may get more, or less, out of a card.

@@ -6,7 +6,7 @@ import pytest
 from battleline import Game
 from battleline import engine as e
 from battleline.ai.bot import Bot
-from battleline.cards import N_CARDS, N_TROOPS, TACTICS
+from battleline.cards import N_CARDS, N_TROOPS, SCOUT, TACTICS
 from training import gather_statistics as stats
 
 
@@ -60,6 +60,48 @@ def test_what_a_game_adds(record, monkeypatch):
     assert sum(rows[f"formation_made/{k}"][0] for k in ("Wedge", "Phalanx", "Host")) > 0
     assert sum(rows[f"decided/{k}"][0] for k in ("early", "kind", "total", "tie")) >= 3
     assert sum(rows[f"ending/{k}"][0] for k in ("three", "five", "both")) == 1
+
+
+def test_who_has_drawn_a_tactics_card(record):
+    t = stats.Tally()
+    stats._measure_tactics_drawn(t, record)
+    first, total = [99, 99], [0, 0]  # by hand: each player's first, by their own turn, and how many
+    game = Game(order=record["order"])
+    for action in record["actions"]:
+        if action == e.A_DECK + 1:
+            first[game.turn] = min(first[game.turn], int(game.state.ply) // 2 + 1)
+            total[game.turn] += 1
+        game.play(game.turn, action)
+    assert max(total) > 0
+    turns = range(1, stats.LAST_TURN + 1)
+    shares = [t.rows[f"has_drawn_tactic/{x}"] for x in turns]
+    assert shares == [[sum(f <= x for f in first), 2] for x in turns]
+    assert t.rows[f"tactics_drawn/{stats.LAST_TURN}"] == [sum(total), 2]
+
+
+def test_scouts_draws_count_and_a_short_game_keeps_its_last_value():
+    order = np.random.default_rng(0).permutation(N_CARDS).tolist()
+    # The top of the Tactics deck is the last Tactics card in the order.
+    last = max(i for i, card in enumerate(order) if card >= N_TROOPS)
+    at = order.index(SCOUT)
+    order[last], order[at] = order[at], order[last]
+    game = Game(order=order)
+
+    def turn(draw):
+        game.play(game.turn, game.legal_actions()[0])
+        game.play(game.turn, draw)
+
+    turn(e.A_DECK + 1)
+    assert game.state.hand[0, SCOUT] == 1
+    turn(e.A_DECK)
+    game.play(0, e.A_SCOUT)
+    for _ in range(3):
+        game.play(0, e.A_DECK + 1)
+    t = stats.Tally()
+    stats._measure_tactics_drawn(t, {"order": order, "actions": game.actions})
+    for x, drawn in ((1, 1), (2, 4), (stats.LAST_TURN, 4)):
+        assert t.rows[f"has_drawn_tactic/{x}"] == [1, 2]  # one of two players
+        assert t.rows[f"tactics_drawn/{x}"] == [drawn, 2]
 
 
 def test_cards_too_close_to_call_share_a_rank():
@@ -117,3 +159,5 @@ def test_the_page_has_every_card():
     assert abs(sum(t["value"] for t in data["tactics"])) < 1e-3  # next to their own average
     assert [t["rank"] for t in data["tactics"]] == sorted(t["rank"] for t in data["tactics"])
     assert {t["id"] for t in data["troops"]} == set(range(1, 11))
+    drawn = [t["value"] for t in data["decks"]["has_drawn_by_turn"]]
+    assert len(drawn) == stats.LAST_TURN and drawn == sorted(drawn)
