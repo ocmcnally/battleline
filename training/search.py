@@ -23,6 +23,7 @@ from training.model import Actor, Critic, log_softmax
 from training.selfplay import Encoder, advance, results
 
 CHUNK = 1024
+SCREEN_WORLDS = 4
 
 
 @njit(parallel=True, cache=True)
@@ -61,6 +62,14 @@ class Settings:
     depth: int = 4  # policy decisions played after the candidate before the critic judges
     tau: float = 0.1  # trust in the search: smaller follows its values, larger the policy
     floor: float = 0.02  # ignore actions the policy gives less than this probability
+    screened: int = 0  # more candidates, picked by a quick look at every other action
+
+
+def _rank(score, b):
+    """0 for the highest ``score`` in each game's packed block, 1 for the next, and so on."""
+    rank = np.empty(len(score), np.int64)
+    rank[np.lexsort((-score, b.row))] = np.arange(len(score)) - b.offset[b.row]
+    return rank
 
 
 class Searcher:
@@ -94,28 +103,32 @@ class Searcher:
         value[live] = np.where(states.turn[live] == me[live], v, -v)
         return value
 
-    def values(self, roots, which, actions):
+    def values(self, roots, which, actions, worlds=None, depth=None):
         """Average outcome of ``actions[c]`` in position ``which[c]``, for the player to move."""
-        w = self.cfg.worlds
+        w = worlds or self.cfg.worlds
+        depth = self.cfg.depth if depth is None else depth
         states = e.new_states(len(which) * w)
+        net = pack(self.actor.state_dict())
         _imagine(roots, which, w, self.rng.random((len(roots), w, N_CARDS)), states)
         me = np.repeat(roots.turn[which], w)
         advance(states, np.arange(len(states)), np.repeat(actions, w))
-        if self.cfg.depth:
-            play_on(pack(self.actor.state_dict()), states, self.cfg.depth)
+        if depth:
+            play_on(net, states, depth)
         return self._judge(states, me).reshape(-1, w).mean(1)
 
-    def improve(self, roots, b, logp, explore=False):
-        """Packed log-probabilities (not normalised) after searching each position in ``b``.
-
-        ``explore`` draws the candidates from the policy instead of taking its favourites.
-        """
-        order = logp + self.rng.gumbel(size=len(logp)) if explore else logp
-        ranked = np.lexsort((-order, b.row))
-        rank = np.empty(len(logp), np.int64)
-        rank[ranked] = np.arange(len(logp)) - b.offset[b.row]
-        top = rank == 0
-        keep = (rank < self.cfg.candidates) & (top | (np.exp(logp) > self.cfg.floor))
+    def improve(self, roots, b, logp):
+        """Packed log-probabilities (not normalised) after searching each position in ``b``."""
+        rank = _rank(logp, b)
+        keep = (rank < self.cfg.candidates) & ((rank == 0) | (np.exp(logp) > self.cfg.floor))
+        if self.cfg.screened:
+            # The policy has blind spots, such as Traitor, that it would never put forward itself.
+            rest = np.flatnonzero(~keep)
+            if len(rest):
+                at = b.row[rest]
+                hope = np.full(len(logp), -np.inf)
+                ids = b.ids[at, rest - b.offset[at]]
+                hope[rest] = self.values(roots, at, ids, worlds=SCREEN_WORLDS, depth=0)
+                keep |= (_rank(hope, b) < self.cfg.screened) & np.isfinite(hope)
         contested = np.bincount(b.row[keep], minlength=len(b.turn)) > 1
         keep &= contested[b.row]
         c = np.flatnonzero(keep)

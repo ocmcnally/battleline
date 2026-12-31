@@ -95,3 +95,17 @@ def test_matches_end_even_if_both_players_only_want_to_pass():
     result = match(Passer(), Passer(), 40)
     assert result.unfinished == 0
     assert match(Passer(), Passer(), 40, max_turns=5).unfinished == 40
+
+
+def test_screening_finds_moves_the_policy_would_never_suggest():
+    states = stack([s for s in positions(60) if s.phase == e.PLAY][:20])
+    b = Encoder(len(states)).encode(states)
+    prior = np.full(len(b.act), -20.0, np.float32)
+    prior[b.offset] = 0.0  # the policy is certain of the first action everywhere
+    plain, screened = (
+        Searcher(*networks(), Settings(1, 2, 0, 1e-3, 0.0, screened=n), 0).improve(states, b, prior)
+        for n in (0, 3)
+    )
+    assert np.array_equal(plain, prior)
+    changed = np.add.reduceat(screened != prior, b.offset)
+    assert np.all(changed[b.count > 4] >= 3) and np.all(changed <= 4)

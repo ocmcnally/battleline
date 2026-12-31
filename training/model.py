@@ -50,10 +50,11 @@ class Actor(nn.Module):
 class Critic(nn.Module):
     """Predicts the result from both hands. Only used while training."""
 
-    def __init__(self, flag_dim=48, hidden=256):
+    def __init__(self, width=1):
         super().__init__()
-        self.flag1 = nn.Linear(ft.N_FLAG * 2, 128)
-        self.flag2 = nn.Linear(128, flag_dim)
+        flag_dim, hidden = 48 * width, 256 * width
+        self.flag1 = nn.Linear(ft.N_FLAG * 2, 128 * width)
+        self.flag2 = nn.Linear(128 * width, flag_dim)
         self.body = nn.Sequential(
             nn.Linear(N_FLAGS * flag_dim + ft.N_GLOBAL * 2, hidden),
             nn.ReLU(),
@@ -61,6 +62,13 @@ class Critic(nn.Module):
             nn.ReLU(),
             nn.Linear(hidden, 1),
         )
+
+    @classmethod
+    def fitting(cls, weights) -> Critic:
+        """A critic of whatever width ``weights`` (a state dict) came from."""
+        critic = cls(len(weights["flag1.bias"]) // 128)
+        critic.load_state_dict({k: torch.as_tensor(v).float().cpu() for k, v in weights.items()})
+        return critic
 
     def forward(self, g2, flags2):
         """Inputs are stacked ``[mover, opponent]`` along the first axis."""
