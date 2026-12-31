@@ -1,4 +1,5 @@
 import asyncio
+import itertools
 import time
 
 import pytest
@@ -125,8 +126,41 @@ def test_a_whole_game_against_a_bot_and_its_replay(api):
                 ann.send_json({"type": "act", "id": (claims or legal)[0]["id"], "at": sent})
             message = state(ann)
     replay = api.get(f"/api/rooms/{room}/replay", headers=ANN).json()
-    assert len(replay["frames"]) == message["at"] + 1
+    players = [e["by"] for e in replay["events"]]
+    turns = 1 + sum(a != b for a, b in itertools.pairwise(players))
+    assert len(replay["frames"]) == turns + 1
     assert len(replay["frames"][0]["opp_cards"]) == 7
+    assert replay["frames"][-1]["winner"] == message["view"]["winner"]
+
+
+def test_a_finished_game_can_be_reviewed(api):
+    room = api.post("/api/bot-games", json={"level": "recruit"}, headers=ANN).json()["room"]
+    url = f"/api/rooms/{room}/review"
+    with api.websocket_connect(f"/ws/{room}") as ann:
+        hello(ann, ANN)
+        now = state(ann)
+        while not now["view"]["legal"]:
+            now = state(ann)
+        assert api.get(url, headers=ANN).status_code == 409  # no help during the game
+        ann.send_json({"type": "act", "id": now["view"]["legal"][0]["id"], "at": now["at"]})
+        while state(ann)["at"] == now["at"]:
+            pass
+        ann.send_json({"type": "resign"})
+        while (now := state(ann))["status"] != "over":
+            pass
+    assert api.get(url, headers=BOB).status_code == 403
+    deadline = time.monotonic() + 120
+    while (review := api.get(url, headers=ANN).json())["progress"] < 1:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    frames = api.get(f"/api/rooms/{room}/replay", headers=ANN).json()["frames"]
+    assert len(review["chances"]) == len(frames)
+    assert review["chances"][-1] == 0  # resigned
+    assert any(move["by"] == "me" for move in review["moves"])
+    assert abs(review["deal_luck"]) < 0.5
+    events = api.get(f"/api/rooms/{room}/replay", headers=ANN).json()["events"]
+    drawn = [i for i, event in enumerate(events) if event["kind"] == "draw"]
+    assert [draw["event"] for draw in review["draws"]] == drawn
 
 
 def run_room(terms, scenario):

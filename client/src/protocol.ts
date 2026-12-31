@@ -56,7 +56,7 @@ export interface View {
 
 export interface GameEvent {
   by: Side;
-  kind: Action["kind"] | "resign" | "timeout";
+  kind: Action["kind"] | "resign" | "timeout" | "abandon";
   card?: CardId;
   target?: CardId;
   flag?: number;
@@ -76,7 +76,28 @@ export interface Terms {
 
 export interface Rating {
   rating: number;
+  /** Too few games to mean much. */
   provisional: boolean;
+  /** Set for bots: the true value should lie within this distance 19 times out of 20. */
+  margin?: number;
+}
+
+/** A rating against the computer. */
+export interface ComputerRating extends Rating {
+  games: number;
+}
+
+export interface ComputerRatings {
+  me: ComputerRating | null;
+  /** By level. A bot nobody has measured yet has none. */
+  bots: Record<string, ComputerRating | null>;
+}
+
+export interface Ranked extends Rating {
+  name: string;
+  games: number;
+  bot?: boolean;
+  me?: boolean;
 }
 
 interface RoomBase {
@@ -100,7 +121,9 @@ export interface ActiveRoom extends RoomBase {
   events: GameEvent[];
   points: Record<Side, number>;
   rematch: Record<Side, boolean>;
-  ratings: Record<Side, { before: Rating; after: Rating }> | null;
+  ratings: Record<Side, Rating | null>;
+  /** After a rated game. Bots have no change of their own. */
+  rating_changes: Record<Side, { before: Rating; after: Rating } | null> | null;
   clock: Record<Side, number> | null;
 }
 
@@ -124,8 +147,74 @@ export interface Past {
   frames: View[];
 }
 
+/** A finished game: the table before each turn and at the end, with both hands. */
 export interface Replay {
   names: { me: string; opp: string };
   frames: View[];
   events: GameEvent[];
+}
+
+/** Something that tells one move from another. The player is the one who moved. */
+export type Why =
+  /** Against so many of the opponent's possible hands, the player wins next turn; `plan` is how. */
+  | { kind: "forced"; hands: number; of: number; plan: Omit<GameEvent, "by">[] }
+  /** So many of the possible hands let the opponent win at once. */
+  | { kind: "danger"; hands: number; of: number }
+  | { kind: "wins"; how: "row" | "five" }
+  /** Seeing the card on the table is what proves another Flag. */
+  | { kind: "proves"; flag: number; card: CardId }
+  /** No unseen Troop card beats the player's finished side; they hold the cards that would. */
+  | { kind: "safe"; flag: number; formation: string; held: CardId[] }
+  /** The Flag can be claimed next turn; `card` is set if seeing it there is what makes it so. */
+  | { kind: "prepares"; flag: number; cards: CardId[]; card?: CardId }
+  | { kind: "beatable"; flag: number; formation: string; cards: CardId[]; chance: number }
+  /** Chance that the opponent can claim next turn, here and after the other move. */
+  | { kind: "exposed"; flag: number; chance: number; instead: number }
+  | { kind: "weakens"; flag: number; best: string; was: string }
+  | { kind: "reopens" | "gives_up"; flag: number }
+  /** How often the player won the Flag when both moves were played on, here and after the other. */
+  | { kind: "wins_flag"; flag: number; chance: number; instead: number };
+
+export interface Option {
+  steps: Omit<GameEvent, "by">[];
+  loss: number;
+  played: boolean;
+  /** The strongest is compared with the move played, or the runner-up; all others with the strongest. */
+  why: Why[];
+}
+
+/** How good one decision was, going by what its player could see. */
+export interface Verdict {
+  turn: number;
+  event: number;
+  by: Side;
+  /** Chance of winning given away, 0 to 1. Exactly 0 when nothing clearly stronger was found. */
+  loss: number;
+  /** What would have been stronger. */
+  better: Omit<GameEvent, "by">[];
+  /** Every other option was a mistake or worse. */
+  only: boolean;
+  /** Of winning after the strongest option, going by what the player could see. */
+  chance: number | null;
+  /** The strongest first. Empty if there was no choice between actions. */
+  options: Option[];
+}
+
+/** What one drawn card was worth to its player next to the average card, in chance of winning. */
+export interface Draw {
+  turn: number;
+  event: number;
+  by: Side;
+  luck: number;
+}
+
+export interface Review {
+  /** 1 once everything is worked out. */
+  progress: number;
+  /** My chance of winning in each frame of the replay, with both hands known. */
+  chances: (number | null)[];
+  moves: Verdict[];
+  /** How much the opening hands favored me. */
+  deal_luck: number | null;
+  draws: Draw[];
 }

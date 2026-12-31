@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "../lib/Dialog";
+import { showRating } from "../lib/rating";
 import { go } from "../lib/route";
 import { playCardSound, playTacticSound } from "../lib/sound";
 import { PHONE, useMedia } from "../lib/useMedia";
@@ -7,8 +8,10 @@ import type { ActiveRoom, CardId, GameEvent, Side, View } from "../protocol";
 import { Card, cardName, parseTroop, sortHand } from "./cards";
 import { Clock } from "./Clock";
 import { History, Steps } from "./History";
+import { Score } from "./Score";
 import { describeTurn, latestTurn, marksOf, tacticIn, turnsOf } from "./story";
 import { Decks, Table } from "./Table";
+import { useDrawing } from "./useDrawing";
 import { useKeys } from "./useKeys";
 import { usePast } from "./usePast";
 import { useRoom } from "./useRoom";
@@ -72,6 +75,7 @@ function Game({ room, connected, error, send }: GameProps) {
   const tactic = useMemo(() => tacticIn(pointedOut), [pointedOut]);
   const drawn = useMemo(() => new Set(mine.filter((e) => e.kind === "draw").map((e) => e.card)), [mine]);
   const hand = useMemo(() => sortHand(shown.hand, sort), [shown.hand, sort]);
+  useDrawing(root, drawn);
 
   const count = useRef(events.length);
   useEffect(() => {
@@ -125,6 +129,7 @@ function Game({ room, connected, error, send }: GameProps) {
           {revealed ? "Hide their hand" : "Show their hand"}
         </button>
       )}
+      {over && <a className="text-button" href={`#/replay/${room.room}`}>Review</a>}
       {over ? (
         <a className="text-button" href="#/">Leave</a>
       ) : (
@@ -296,14 +301,19 @@ function Report({ room, theirs, name }: { room: ActiveRoom; theirs: ActiveRoom["
 /** Name, Flags in the position on show, and the live clock. */
 function Player({ side, room, view, name }: { side: Side; room: ActiveRoom; view: View; name: string }) {
   const { points, clock } = room;
-  const flags = view.flags.filter((f) => f.claimed === side).length;
   const active = room.view.turn === side;
+  const rating = room.ratings[side];
   return (
     <div className={`who ${active ? "active" : ""}`}>
       <strong title={name}>{name}</strong>
+      {rating && (
+        <span className="rating" title={`${name}'s rating`}>
+          {showRating({ ...rating, margin: undefined })}
+          {rating.margin ? <span className="wide-only"> ± {rating.margin}</span> : null}
+        </span>
+      )}
       <span className="score">
-        {flags} {flags === 1 ? "Flag" : "Flags"}, {view.tactics_played[side]} Tactics
-        <span className="wide-only"> played</span>
+        <Score view={view} side={side} />
         {room.game_number > 1 && <>, {points[side]} points</>}
       </span>
       {side === "opp" && !room.opp_present && <span className="away">Away</span>}
@@ -327,17 +337,18 @@ function Result({
   send: (message: object) => void;
   onClose: () => void;
 }) {
-  const { view, points, rematch, ratings } = room;
+  const { view, points, rematch } = room;
   const last = room.events.at(-1);
   const how =
-    last?.kind === "resign" || last?.kind === "timeout"
+    last?.kind === "resign" || last?.kind === "timeout" || last?.kind === "abandon"
       ? <>{last.by === "me" ? "You" : names.opp} {describeTurn([last])}.</>
       : view.drawn_game
         ? "Neither side could move, and no Flag could be claimed."
         : flagsOf(room, view.winner!) >= 5
           ? "An Envelopment: five Flags."
           : "A Breakthrough: three Flags in a row.";
-  const change = ratings && ratings.me.after.rating - ratings.me.before.rating;
+  const change = room.rating_changes?.me;
+  const gain = change ? change.after.rating - change.before.rating : 0;
   return (
     <Dialog title={outcome(room, names.opp).slice(0, -1)} onClose={onClose}>
       <p>{how}</p>
@@ -357,17 +368,17 @@ function Result({
           <tr><th scope="row">{names.me}</th><td>{flagsOf(room, "me")}</td><td>{points.me}</td></tr>
         </tbody>
       </table>
-      {ratings && (
+      {change && (
         <p>
-          Your {room.terms.category} rating is now <b>{ratings.me.after.rating}</b> (
-          {change! >= 0 ? "+" : "−"}{Math.abs(change!)}).
+          Your {room.bot ? "rating against the computer" : `${room.terms.category} rating`} is
+          now <b>{showRating(change.after)}</b> ({gain >= 0 ? "+" : "−"}{Math.abs(gain)}).
         </p>
       )}
       <div className="buttons">
         <button type="button" className="button" disabled={rematch.me} onClick={() => send({ type: "rematch" })}>
           {rematch.me ? `Waiting for ${names.opp}…` : rematch.opp ? "Accept rematch" : "Play again"}
         </button>
-        <button type="button" className="button quiet" onClick={() => go(`/replay/${room.room}`)}>Replay</button>
+        <button type="button" className="button quiet" onClick={() => go(`/replay/${room.room}`)}>Review the game</button>
         <button type="button" className="button quiet" onClick={onClose}>Look at the table</button>
       </div>
     </Dialog>

@@ -191,7 +191,7 @@ export function Card({
   const label = `${cardHint(card)}${fresh ? ". Just played" : ""}${drawn ? ". Just drawn" : ""}`;
   if (!onClick) {
     return (
-      <span className={className} title={cardHint(card)} role="img" aria-label={label}>
+      <span className={className} data-card={card} title={cardHint(card)} role="img" aria-label={label}>
         <CardFace card={card} />
       </span>
     );
@@ -200,6 +200,7 @@ export function Card({
     <button
       type="button"
       className={className}
+      data-card={card}
       title={cardHint(card)}
       aria-label={label}
       aria-pressed={selected}

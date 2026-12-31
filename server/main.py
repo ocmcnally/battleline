@@ -23,9 +23,10 @@ from pydantic import BaseModel, Field
 
 from battleline import IllegalAction
 
-from . import config, ratings
+from . import computer, config, ratings
 from .auth import AuthError, AuthUnavailable, User, identify
 from .rooms import Lobby, Room, Terms, settlements
+from .storage import Unavailable, storage
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("battleline")
@@ -109,6 +110,40 @@ async def me(user: CurrentUser) -> dict:
     }
 
 
+@app.get("/api/ratings")
+async def computer_ratings(user: CurrentUser) -> dict:
+    """The caller's rating against the computer, and the bots'."""
+    try:
+        return {"me": await computer.player(user.id), "bots": await computer.current_bots()}
+    except Unavailable as error:
+        log.warning("no ratings against the computer: %s", error)
+        return {"me": None, "bots": {}}
+
+
+@app.get("/api/ranking")
+async def computer_ranking(user: CurrentUser) -> list[dict]:
+    try:
+        bots = await computer.current_bots()
+        players = await storage().ranking()
+    except Unavailable as error:
+        raise HTTPException(503, "The ranking is not available.") from error
+    rows = [
+        {"name": level.capitalize(), "bot": True, "me": False, **rating}
+        for level, rating in bots.items()
+        if rating
+    ]
+    rows += [
+        {
+            "name": row["name"],
+            "bot": False,
+            "me": row["player_id"] == user.id,
+            **computer.shown_player(row),
+        }
+        for row in players
+    ]
+    return sorted(rows, key=lambda row: (row["provisional"], -row["rating"]))
+
+
 @app.post("/api/bot-games")
 async def play_bot(body: BotGame, user: CurrentUser) -> dict:
     try:
@@ -177,15 +212,27 @@ async def history(room_id: str, user: CurrentUser) -> dict:
     return await asyncio.to_thread(room.history, seat)
 
 
-@app.get("/api/rooms/{room_id}/replay")
-async def replay(room_id: str, user: CurrentUser) -> dict:
+def finished_room(room_id: str, user: User) -> tuple[Room, int]:
     room = find_room(room_id)
     seat = room.seat_of(user.id)
     if seat is None:
         raise HTTPException(403, "You did not play in that game.")
     if room.status != "over":
         raise HTTPException(409, "Replays open when the game is over.")
+    return room, seat
+
+
+@app.get("/api/rooms/{room_id}/replay")
+async def replay(room_id: str, user: CurrentUser) -> dict:
+    room, seat = finished_room(room_id, user)
     return await asyncio.to_thread(room.replay, seat)
+
+
+@app.get("/api/rooms/{room_id}/review")
+async def review(room_id: str, user: CurrentUser) -> dict:
+    """Ask again until ``progress`` reaches 1."""
+    room, seat = finished_room(room_id, user)
+    return room.review(seat)
 
 
 class BadMessage(Exception):
