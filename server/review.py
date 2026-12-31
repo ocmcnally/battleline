@@ -67,6 +67,12 @@ class Review:
                 "by": "me" if player == me else "opp",
                 "loss": round(verdict.loss, 3),
                 "better": verdict.better,
+                "only": verdict.only,
+                "chance": verdict.chance and round(verdict.chance, 3),
+                "options": [
+                    {"steps": o.steps, "loss": round(o.loss, 3), "played": o.played}
+                    for o in verdict.options
+                ],
             }
             for turn, event, player, job in self._moves
             if (verdict := _result(job))

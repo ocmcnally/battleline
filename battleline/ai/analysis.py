@@ -28,6 +28,7 @@ from .search import DEPTH, UNDECIDED, ValueNet, determinize, outcome
 # The least a move must give away, in chance of winning, to earn each grade.
 GRADES = ((0.20, "blunder"), (0.10, "mistake"), (0.05, "loose"), (0.02, "fine"), (0.005, "good"))
 BEST = "best"
+ONLY = 0.10  # what every other action must give away for one to be the only move
 
 CANDIDATES = 8  # alternatives considered, the network's favourites
 # Candidates are tried in this many imagined deals a round, for so many rounds. Those two standard
@@ -110,11 +111,26 @@ def _draw_each(root, action, cards, state, g, flags, result, mover):
 
 
 @dataclass(frozen=True)
+class Option:
+    steps: list[dict]  # described actions: a card, and where it goes if it is lifted first
+    loss: float
+    played: bool
+
+
+@dataclass(frozen=True)
 class Verdict:
     grade: str
     loss: float  # chance of winning given away, 0 to 1; 0 for the best grade
     better: list[dict]  # what would have been stronger, as described actions; empty if nothing
     best: int  # that action's number; -1 if claiming was all there was to do
+    chance: float | None = None  # of winning after the best action, by what the player could see
+    options: tuple[Option, ...] = ()  # the strongest first, with the action played among them
+
+    @property
+    def only(self) -> bool:
+        """Whether this was the best action and all others tried were mistakes or worse."""
+        others = [o.loss for o in self.options if not o.played]
+        return self.grade == BEST and bool(others) and min(others) >= ONLY
 
 
 class Analyst:
@@ -196,9 +212,12 @@ class Analyst:
                 return None
             logits = self.policy.logits(o.globals, o.flags, o.act, o.act_flag, o.act_card)
             top = np.argsort(-logits, kind="stable")[:CANDIDATES]
-            best = int(o.ids[self._pick(claimed, o.ids, logits, top, rng)])
+            lead, behind, chance = self._pick(claimed, o.ids, logits, top, rng)
+            best = int(o.ids[top[lead]])
+            losses = dict(zip(o.ids[top].tolist(), behind.tolist(), strict=True))
             if best == action and not claims:
-                return Verdict(BEST, 0.0, [], action)
+                options = self._options(claimed, losses, action)
+                return Verdict(BEST, 0.0, [], action, chance, options)
 
         # Compare on new deals: the ones used for choosing flatter whatever was chosen.
         gaps = np.empty(0)
@@ -210,24 +229,38 @@ class Analyst:
             if error <= max(PRECISE, loss / 10) or loss + 2 * error < GRADES[-1][0]:
                 break  # known well enough, or surely nothing
         if loss < max(error, GRADES[-1][0]):  # too little to be sure of
-            return Verdict(BEST, 0.0, [], best)
-        grade = next(name for least, name in GRADES if loss >= least)
-        return Verdict(grade, loss, claims + self._line(claimed, best), best)
+            loss = 0.0
+        grade = next((name for least, name in GRADES if loss >= least), BEST)
+        better = claims + self._line(claimed, best) if loss else []
+        if claims or best < 0:  # not a choice between actions
+            return Verdict(grade, loss, better, best)
+        options = self._options(claimed, losses | {action: loss}, action)
+        return Verdict(grade, loss, better, best, chance, options)
 
-    def _pick(self, state, ids, logits, tried, rng) -> int:
-        """Index into ``ids`` of the strongest of the actions ``tried``."""
-        won = np.empty((len(tried), 0))
-        for _ in range(ROUNDS):
+    def _pick(self, state, ids, logits, tried, rng) -> tuple[int, np.ndarray, float]:
+        """Which of ``tried`` is strongest, how far the others are behind, and its chance."""
+        won = np.full((len(tried), ROUNDS * SCREEN), np.nan)
+        prior = TAU / 2 * logits[tried]
+        close = np.arange(len(tried))
+        for r in range(ROUNDS):
             luck = rng.random((SCREEN, N_CARDS))
-            won = np.hstack([won, [self._results(state, a, luck) for a in ids[tried]]])
-            score = won.mean(axis=1) + TAU / 2 * logits[tried]
+            for i in close:
+                won[i, r * SCREEN : (r + 1) * SCREEN] = self._results(state, ids[tried[i]], luck)
+            seen = won[close, : (r + 1) * SCREEN]
+            score = seen.mean(axis=1) + prior[close]
             lead = np.argmax(score)
-            error = (won[lead] - won).std(axis=1) / won.shape[1] ** 0.5
-            close = score[lead] - score <= 2 * np.maximum(error, 0.002)
-            tried, won, score = tried[close], won[close], score[close]
-            if len(tried) == 1:
+            error = (seen[lead] - seen).std(axis=1) / seen.shape[1] ** 0.5
+            best = close[lead]
+            close = close[score[lead] - score <= 2 * np.maximum(error, 0.002)]
+            if len(close) == 1:
                 break
-        return tried[np.argmax(score)]
+        # Each is compared with the best in the deals it was tried in.
+        behind = np.maximum(np.nanmean(won[best] - won, axis=1), 0.0)
+        return best, behind, float(np.nanmean(won[best]))
+
+    def _options(self, state, losses: dict[int, float], action: int) -> tuple[Option, ...]:
+        ranked = sorted(losses, key=lambda a: (losses[a], a != action))
+        return tuple(Option(self._line(state, a), losses[a], a == action) for a in ranked)
 
     def _line(self, state, action) -> list[dict]:
         """``action`` described, together with where a lifted card would go."""

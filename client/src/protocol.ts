@@ -163,6 +163,12 @@ export interface Verdict {
   loss: number;
   /** What would have been stronger. */
   better: Omit<GameEvent, "by">[];
+  /** Every other option was a mistake or worse. */
+  only: boolean;
+  /** Of winning after the strongest option, going by what the player could see. */
+  chance: number | null;
+  /** The strongest first. Empty if there was no choice between actions. */
+  options: { steps: Omit<GameEvent, "by">[]; loss: number; played: boolean }[];
 }
 
 /** What one drawn card was worth to its player next to the average card, in chance of winning. */

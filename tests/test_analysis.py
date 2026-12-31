@@ -4,7 +4,7 @@ import numpy as np
 
 from battleline import Game
 from battleline import engine as e
-from battleline.ai.analysis import shuffle_decks
+from battleline.ai.analysis import Option, Verdict, shuffle_decks
 from battleline.ai.bot import analyst
 from battleline.cards import N_CARDS
 from tests.test_search import positions, shuffle_hidden
@@ -104,3 +104,33 @@ def test_a_card_put_back_with_scout_is_not_luck():
 def test_only_draws_are_lucky():
     game = Game()
     assert analyst().luck(game.state, game.view(0)["legal"][0]["id"]) is None
+
+
+def test_options_are_ranked_and_agree_with_the_verdict():
+    judged = 0
+    mask = np.zeros(e.N_ACTIONS, np.int8)
+    for s in positions(6, seed=11):
+        e.legal_mask(s, mask)
+        verdict = analyst().judge(s, int(np.flatnonzero(mask)[0]), seed=2)
+        if not verdict or not verdict.options:
+            continue
+        judged += 1
+        losses = [o.loss for o in verdict.options]
+        assert losses == sorted(losses)
+        assert losses[0] == 0
+        assert [o.loss for o in verdict.options if o.played] == [verdict.loss]
+        assert 0 <= verdict.chance <= 1
+    assert judged > 2
+
+
+def test_the_only_move_leaves_every_other_far_behind():
+    def verdict(*losses, played=0):
+        options = tuple(Option([], loss, i == played) for i, loss in enumerate(losses))
+        return Verdict(
+            "best" if losses[played] == 0 else "mistake", losses[played], [], 0, 0.5, options
+        )
+
+    assert verdict(0, 0.1, 0.3).only
+    assert not verdict(0, 0.09, 0.3).only
+    assert not verdict(0, 0.1, 0.3, played=1).only
+    assert not verdict(0).only

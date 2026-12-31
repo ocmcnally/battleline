@@ -4,6 +4,7 @@ import { ChanceChart } from "../game/ChanceChart";
 import { GRADE_NAMES, GradeMark, gradeOf, GRADES, isFlaw, LIMITS, percent } from "../game/grades";
 import { byTurn, ReviewPanel, type Tab } from "../game/ReviewPanel";
 import { describeTurn, marksOf, tacticIn, turnsOf } from "../game/story";
+import { Score } from "../game/Score";
 import { Table } from "../game/Table";
 import { useReview } from "../game/useReview";
 import { Dialog } from "../lib/Dialog";
@@ -54,6 +55,7 @@ export function ReplayPage({ roomId }: { roomId: string }) {
   const marks = useMemo(() => marksOf(turn ?? []), [turn]);
   const verdicts = useMemo(() => review?.moves.filter((m) => m.turn === at - 1) ?? [], [review, at]);
   const draws = useMemo(() => review?.draws.filter((d) => d.turn === at - 1) ?? [], [review, at]);
+  const drawn = useMemo(() => new Set((turn ?? []).filter((e) => e.kind === "draw").map((e) => e.card)), [turn]);
   const advised = useMemo(
     () => new Set(verdicts.filter((v) => isFlaw(v.loss)).flatMap((v) => v.better.map((s) => `${v.by}:${s.flag}`))),
     [verdicts],
@@ -68,8 +70,8 @@ export function ReplayPage({ roomId }: { roomId: string }) {
   return (
     <main className={`game replay ${open ? "with-panel" : ""}`}>
       <header className="player opp">
-        <div className="who"><strong>{names.opp}</strong></div>
-        <MiniHand cards={revealed ? (view.opp_cards ?? []) : []} />
+        <div className="who"><strong>{names.opp}</strong> <span className="score"><Score view={view} side="opp" /></span></div>
+        <MiniHand cards={revealed ? (view.opp_cards ?? []) : []} drawn={drawn} />
         <nav>
           <button type="button" className="text-button" aria-pressed={revealed} onClick={() => setRevealed((r) => !r)}>
             {revealed ? "Hide their hand" : "Show their hand"}
@@ -83,7 +85,10 @@ export function ReplayPage({ roomId }: { roomId: string }) {
       <Table view={view} marks={marks} tactic={tacticIn(turn ?? [])} advised={advised} />
       <footer className="player me">
         <div className="who"><strong>{names.me}</strong></div>
-        <MiniHand cards={view.hand} />
+        <div className="mine">
+          <MiniHand cards={view.hand} drawn={drawn} />
+          <span className="score"><Score view={view} side="me" /></span>
+        </div>
         <div className="account" role="status">
           <p>
             {turn ? <><b>{at}.</b> {turn[0].by === "me" ? "You" : names.opp} {describeTurn(turn)}.</> : "The deal."}
@@ -142,7 +147,7 @@ function Verdicts({ verdicts, draws, events }: { verdicts: Verdict[]; draws: Dra
 function Judgement({ verdicts }: { verdicts: Verdict[] }): ReactNode {
   const worst = verdicts.reduce((a, b) => (b.loss > a.loss ? b : a));
   const loss = verdicts.reduce((sum, v) => sum + v.loss, 0);
-  const grade = gradeOf(loss);
+  const grade = gradeOf(loss, worst.only);
   return (
     <>
       <GradeMark grade={grade} /> {GRADE_NAMES[grade]}
@@ -178,9 +183,11 @@ function Explanation({ onClose }: { onClose: () => void }) {
         {GRADES.map((grade) => (
           <li key={grade}>
             <GradeMark grade={grade} /> <b>{GRADE_NAMES[grade]}</b>:{" "}
-            {grade === "best"
-              ? `gave away less than ${LIMITS.good * 100}% of the chance of winning`
-              : `${Math.round(LIMITS[grade] * 1000) / 10}% or more`}
+            {grade === "only"
+              ? `the best, when all others tried gave away ${LIMITS.mistake * 100}% or more`
+              : grade === "best"
+                ? `gave away less than ${LIMITS.good * 100}% of the chance of winning`
+                : `${Math.round(LIMITS[grade] * 1000) / 10}% or more`}
           </li>
         ))}
       </ul>
@@ -202,10 +209,10 @@ function Explanation({ onClose }: { onClose: () => void }) {
   );
 }
 
-function MiniHand({ cards }: { cards: CardId[] }) {
+function MiniHand({ cards, drawn }: { cards: CardId[]; drawn: Set<CardId | undefined> }) {
   return (
     <div className="mini-hand">
-      {sortHand(cards, "color").map((card) => <Card key={card} card={card} />)}
+      {sortHand(cards, "color").map((card) => <Card key={card} card={card} drawn={drawn.has(card)} />)}
     </div>
   );
 }

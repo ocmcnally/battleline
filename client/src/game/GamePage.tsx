@@ -8,6 +8,7 @@ import type { ActiveRoom, CardId, GameEvent, Side, View } from "../protocol";
 import { Card, cardName, parseTroop, sortHand } from "./cards";
 import { Clock } from "./Clock";
 import { History, Steps } from "./History";
+import { Score } from "./Score";
 import { describeTurn, latestTurn, marksOf, tacticIn, turnsOf } from "./story";
 import { Decks, Table } from "./Table";
 import { useDrawing } from "./useDrawing";
@@ -300,7 +301,6 @@ function Report({ room, theirs, name }: { room: ActiveRoom; theirs: ActiveRoom["
 /** Name, Flags in the position on show, and the live clock. */
 function Player({ side, room, view, name }: { side: Side; room: ActiveRoom; view: View; name: string }) {
   const { points, clock } = room;
-  const flags = view.flags.filter((f) => f.claimed === side).length;
   const active = room.view.turn === side;
   const rating = room.ratings[side];
   return (
@@ -313,8 +313,7 @@ function Player({ side, room, view, name }: { side: Side; room: ActiveRoom; view
         </span>
       )}
       <span className="score">
-        {flags} {flags === 1 ? "Flag" : "Flags"}, {view.tactics_played[side]} Tactics
-        <span className="wide-only"> played</span>
+        <Score view={view} side={side} />
         {room.game_number > 1 && <>, {points[side]} points</>}
       </span>
       {side === "opp" && !room.opp_present && <span className="away">Away</span>}

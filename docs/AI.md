@@ -69,7 +69,9 @@ After a game, the review page shows who was winning at each turn and grades ever
 the search above, for three separate questions:
 
 - **Who is winning?** Both hands are taken as they are and only the order of the decks is imagined.
-  48 deals are played on for 12 decisions, then judged by the critic.
+  48 deals are played on for 12 decisions, then judged by the critic. The player to move begins with
+  the strongest action found below. Beginning with the network's favourite made positions look worse
+  than they were wherever that was poor.
 - **How good was the move?** Only what its player could see counts, so all hidden cards are imagined.
   The network's eight favourite actions are tried in 32 deals at a time, up to 128, and those clearly
   behind drop out. The winner is then compared with the move played in *new* deals, because the first
@@ -82,7 +84,8 @@ the search above, for three separate questions:
 
 The difference in winning chance sets the grade: from half a point "good", from 2 points "fine", from 5
 "loose", from 10 "mistake" and from 20 "blunder". Anything less, or less than the standard error, is
-"best". There are no grades for brilliance, since the analysis cannot find moves that General's network
+"best". It is the "only move" if every other action tried gave away 10 points or more. The other actions
+are listed with their chances too; those that dropped out early are rougher. There are no grades for brilliance, since the analysis cannot find moves that General's network
 would not consider.
 
 `python -m training.check_analysis` measures whether this can be trusted. With the first weights:

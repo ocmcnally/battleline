@@ -429,12 +429,15 @@
   gap: 0.5rem 1.6rem;
 }
 .replay .player.me .who { position: absolute; clip-path: inset(50%); } /* named beside the chart */
-.replay .player.me .mini-hand { grid-area: hand; min-width: 284px; }
+.replay .mine { grid-area: hand; align-self: start; min-width: 284px; }
+.replay .mine .score { display: block; margin-top: 0.4rem; }
+.mini-hand .drawn::after { inset: auto auto 3px 50%; border-radius: 2px; padding: 0 0.3em; font-size: 0.66rem; }
 .account { grid-area: account; min-height: 5.8em; align-self: start; line-height: 1.45; }
 .scrubber { grid-area: buttons; display: flex; flex-wrap: wrap; gap: 0.4rem; width: 284px; }
 .scrubber .button { flex: 1 0 auto; padding: 0.35rem 0.8rem; }
 
 .grade { width: 0.8em; height: 0.8em; overflow: visible; stroke: var(--ink); stroke-width: 1.2; vertical-align: -0.03em; }
+.grade.only { fill: var(--green); stroke: none; }
 .grade.best { fill: none; stroke: var(--green); stroke-width: 2.4; }
 .grade.good { fill: none; stroke: var(--green); stroke-width: 2; }
 .grade.fine { fill: var(--ink-soft); stroke: none; }
@@ -489,8 +492,20 @@
 .moves .mark.flaw { font-weight: 700; }
 .moves .grade { width: 0.95rem; height: 0.95rem; }
 .moves [aria-current] .grade:is(.best, .good) { stroke: #7fd6a4; }
+.moves [aria-current] .grade.only { fill: #7fd6a4; }
 .moves [aria-current] .grade.fine { fill: #fff; }
 .moves [aria-current] .grade:is(.loose, .mistake, .blunder) { stroke: #fff; }
+
+.lines { flex: none; max-height: 45%; margin-inline: -1.2rem; padding: 0.6rem 1.2rem 0.9rem; overflow-y: auto; border-top: 2px solid var(--ink); }
+.lines label { display: flex; align-items: center; gap: 0.8rem; }
+.lines input { flex: 1; min-width: 0; accent-color: var(--ink); }
+.lines output { min-width: 1ch; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lines ol { list-style: none; margin-top: 0.4rem; }
+.lines ol + ol { padding-top: 0.4rem; border-top: 1px solid var(--line); }
+.lines li { display: grid; grid-template-columns: 3rem 0.95rem 1fr; align-items: baseline; gap: 0.5rem; margin-inline: -0.5rem; padding: 0.12rem 0.5rem; font-size: 0.92rem; }
+.lines li > b { text-align: right; font-variant-numeric: tabular-nums; }
+.lines li.played { background: var(--south); }
+.lines em { font-style: normal; color: var(--ink-soft); }
 
 .overview { flex: 1; margin-inline: -1.2rem; padding: 0 1.2rem 1.2rem; overflow-y: auto; overscroll-behavior: contain; }
 .overview > * + * { margin-top: 1.1rem; }
@@ -594,14 +609,16 @@
   .deck-row .deck.ready { background: var(--act-now); color: var(--ink); }
   .deck-row .deck.ready .deck-name { background: none; outline: 0; }
 
-  .replay { --head: auto; --spare: calc(100dvh - 392px - var(--card-w) * 2.75 - var(--label-h) * 2); }
+  .replay { --head: auto; --spare: calc(100dvh - 394px - var(--card-w) * 2.75 - var(--label-h) * 2); }
   .replay .player.opp { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 0.6rem; }
   .replay .player.opp nav { display: flex; justify-content: space-between; width: 100%; font-size: 0.92rem; white-space: nowrap; }
   .replay .mini-hand { --card-w: 30px; --h: 42px; min-height: 42px; }
   .scrubber { flex-wrap: nowrap; }
   .scrubber .button { padding-inline: 0.5rem; }
   .replay .player.me { grid-template: "hand" auto "account" auto "chart" 64px "buttons" auto / minmax(0, 1fr); gap: 0.5rem; }
-  .replay .player.me .mini-hand, .scrubber { width: auto; min-width: 0; }
+  .replay .mine, .scrubber { width: auto; min-width: 0; }
+  .replay .mine { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; }
+  .replay .mine .score { margin: 0; text-align: right; }
   .odds { min-width: 0; }
   .odds > span > span { max-width: 4.5rem; }
   .account { min-height: 5.6em; font-size: 0.95rem; line-height: 1.4; }
