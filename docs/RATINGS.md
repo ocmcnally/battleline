@@ -32,7 +32,7 @@ thumb don't change when the network does, and its rating never moves.
 | Recruit | 1200 by definition | 1200 |
 | Veteran | 1801 ± 27, from 6,000 games | 1800 ± 210 |
 | General, with numba | 1872 ± 39, from 1,000 games | 1870 ± 210 |
-| General, without numba | 1825 ± 53, from 400 games | 1830 ± 210 |
+| General, without numba | 1825 ± 53, from 400 games | 1820 ± 210 |
 
 The two Generals can't be told apart by these games alone. Both were measured on a busy computer,
 which can hold back a search that has a time limit.
