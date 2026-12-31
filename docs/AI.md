@@ -89,25 +89,39 @@ and shows nothing until the game is over. It uses the same parts as the search a
 questions:
 
 - **Who is winning?** Both hands are taken as they are and only the order of the decks is imagined.
-  48 deals are played on for 12 decisions, then judged by the critic. The player to move begins with
+  200 deals are played on for 12 decisions, then judged by the critic. The player to move begins with
   the strongest action found below. Beginning with the network's favourite made positions look worse
   than they were wherever that was poor.
 - **How good was the move?** Only what its player could see counts, so all hidden cards are imagined.
   The network's eight favourite actions are tried in 32 deals at a time, up to 128, and those clearly
   behind drop out. The network's own preference breaks near ties only: at most 1.5 points. The winner is then compared with the move played in *new* deals, because the first
   ones flatter whichever came out on top: 100 at a time, until the standard error is 0.4 points (or a
-  tenth of a larger loss) or after 800. Drawing
-  with a Flag still to claim is compared with claiming it first.
+  tenth of a larger loss) or after 800. The chance shown comes from those deals too. Drawing
+  with a Flag still to claim is compared with claiming it first. Choosing a deck reveals nothing, so the
+  best draw is worth exactly what the card played before it was, and is shown that way.
 - **How lucky was the draw?** Both hands are taken as they are. The critic judges the position after the
   card that came and after every other card that could have come; luck is the difference from their
-  average. A card returned with Scout is no luck. The opening hands are compared with an average deal.
+  average. The critic can miss that a card wins the game, so the draw is also played on in 200 deals, once
+  with this card and once with one left to chance, and the critic's figure is moved to within two standard
+  errors of the result. A card returned with Scout is no luck. The opening hands are compared with an average deal.
 
 The difference in winning chance sets the grade: from half a point "good", from 1 point "fine", from 2
-"loose", from 5 "mistake" and from 20 "blunder". Anything less, or less than the standard error, is
+"loose", from 5 "mistake" and from 10 "blunder". Anything less, or less than the standard error, is
 "best". It is the "only move" if every other action tried gave away 10 points or more. It is a "missed win"
-if at least 10 points went and a chance of 75% or more with them. The other actions
-are listed with their chances too; those that dropped out early are rougher. There are no grades for brilliance, since the analysis cannot find moves that General's network
+if at least 10 points went and the lead with them: the best action left its player at 50% or more, and this
+one below. The other actions are listed with their chances too; those that dropped out early are rougher. There are no grades for brilliance, since the analysis cannot find moves that General's network
 would not consider, apart from certain wins (see below).
+
+### Who plays the imagined games
+
+The network plays both sides, since it is quick, but it overlooks things, above all with Tactics cards. In
+one game a player held Traitor and could win with it on the spot. The network ranked that play 8th of 31,
+so in no imagined game was it ever made: the chart said 0% one turn and 100% the next. So two rules come
+before the network's first choice (`play_one` in `battleline/ai/rollout.py`): win at once if you can, and win
+a Flag if you can and the first choice wins none. The network with these rules scored 55.3% ± 0.4 against
+the network without them over 10,000 games. The first rule alone scored 53.8% ± 0.2 over 12,000.
+General's search uses the same imagined games. There the rules made no measurable difference, 49.0% ± 2.5
+over 400 games with a lighter search, so General kept its rating.
 
 ### Reasons
 
@@ -118,8 +132,9 @@ one played, or else the runner-up, and all others against the best. There are at
 none if nothing clear separates the moves. They come from two sources:
 
 - **The rules.** What each move leaves at every Flag, by what its player could see: a side that no unseen
-  Troop card beats, a claim that a card in hand would prove next turn, a finished formation that one or
-  two cards still beat and how many of the opponent's possible hands have them, a Flag given up or
+  Troop card beats, a claim that a card in hand would prove next turn, a finished formation that few
+  cards still beat, a Flag the opponent could claim next turn, how many of their possible hands have the
+  cards for that, Tactics cards included, a Flag given up or
   reopened. A card on the table can prove a Flag somewhere else, and that is pointed out.
 - **Counting games.** If a move gave away 5 points or more, or was the only one, both moves are played out to
   the end in the same 200 imagined deals, which adds about a tenth to the analysis. A rule about a Flag

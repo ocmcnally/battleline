@@ -70,9 +70,15 @@ def the_owners_game():
 def test_the_owners_question_has_an_answer():
     s = the_owners_game()
     assert explained(s, play("yellow-8", 3), play("purple-2", 1)) == [
-        {"kind": "safe", "flag": 2, "formation": "Host", "held": ["yellow-1", "blue-1"], "tactics": 0.0},
+        {
+            "kind": "safe",
+            "flag": 2,
+            "formation": "Host",
+            "held": ["yellow-1", "blue-1"],
+            "tactics": 0.0,
+        },
         {"kind": "prepares", "flag": 7, "cards": ["purple-2"], "card": "yellow-8"},
-    ]
+    ]  # fmt: skip
 
 
 def test_a_formation_one_card_beats_names_it_and_how_likely_it_is():

@@ -41,15 +41,15 @@
       "error": 26.4,
       "games": 400
     },
-    "general-ce35bc49": {
-      "rating": 2023,
-      "error": 21.0,
-      "games": 1200
-    },
     "general-b4c7f7f9": {
       "rating": 1825,
       "error": 26.4,
       "games": 400
+    },
+    "general-56c7f691": {
+      "rating": 2023,
+      "error": 21.0,
+      "games": 1200
     }
   }
 }

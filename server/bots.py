@@ -27,6 +27,8 @@ def identity(level: str) -> str:
         files.append("value.npz")
         settings["numba"] = JIT
         settings["sure_wins"] = JIT  # whether it looks for wins that can be counted
+        if JIT:  # without it nothing is played on
+            settings["takes_flags"] = True  # imagined players take what the network overlooks
         settings |= {k: v for k, v in vars(search).items() if isinstance(v, int | float)}
     digest = hashlib.sha256(repr(sorted(settings.items())).encode())
     for name in files:
