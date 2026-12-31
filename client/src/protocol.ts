@@ -192,7 +192,7 @@ export interface Verdict {
   loss: number;
   /** What would have been stronger. */
   better: Omit<GameEvent, "by">[];
-  /** Every other option was a mistake or worse. */
+  /** Every other option gave away a lot. */
   only: boolean;
   /** Of winning after the strongest option, going by what the player could see. */
   chance: number | null;

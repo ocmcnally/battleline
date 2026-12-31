@@ -8,7 +8,12 @@ const KEY = "battleline.lines";
 const MOST = 8;
 
 /** The strongest options at each decision in a turn, best first, with the chance of winning after each. */
-export function Lines({ verdicts, names }: { verdicts: Verdict[]; names: Record<Side, string> }) {
+export function Lines({ verdicts, names, nothing }: {
+  verdicts: Verdict[];
+  names: Record<Side, string>;
+  /** Why there are no verdicts, if there are none. */
+  nothing: string;
+}) {
   const [count, setCount] = useState(() => Number(localStorage.getItem(KEY) ?? 3));
   const choices = verdicts.filter((v) => v.options.length > 1);
   return (
@@ -27,7 +32,7 @@ export function Lines({ verdicts, names }: { verdicts: Verdict[]; names: Record<
         />
         <output>{count}</output>
       </label>
-      {count > 0 && choices.length === 0 && <p>{verdicts.length > 0 ? "There was no choice to make." : "Choose a turn to see them."}</p>}
+      {count > 0 && choices.length === 0 && <p>{verdicts.length > 0 ? "There was no choice to make." : nothing}</p>}
       {count > 0 && choices.map((v) => <Choice key={v.event} verdict={v} count={count} names={names} />)}
     </section>
   );

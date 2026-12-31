@@ -64,6 +64,10 @@ export function Statistics() {
     <Page title="Statistics">
       <p className="lead">What happened in {count(source.games)} games that General played against itself.</p>
       <p>
+        They were played by an earlier version of General, which compared {source.candidates} moves
+        for each decision. The General you play against today may choose differently.
+      </p>
+      <p>
         These are General's habits, not proof of the best way to play. The ± after a number is its
         margin of error, and so is the thin line in a chart. Where two of those lines overlap, the
         difference may be chance.
