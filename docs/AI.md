@@ -48,13 +48,19 @@ compiles everything ahead of time, so that no player has to wait for it.
 
 `policy.npz` and `value.npz` should come from the same training run: `training.train` writes both.
 
-Measured over pairs of games on the same deal with the seats swapped, against the network from the
-first training run (iteration 441) playing its first choice:
+How far to trust the search over the network matters as much as how deep it looks (`TAU` in
+`search.py`: the smaller, the more trust). The network is nearly certain of most of its choices, so a
+cautious search rarely overruled it. All scores below are over pairs of games on the same deal with the
+seats swapped, against the network alone (iteration 441 of the first training run):
 
-| Player | Games | Score |
+| Search, with numba unless noted | Games | Score |
 | --- | --- | --- |
-| General, with numba | 1,000 | 62.0% ± 1.4 |
-| General, without numba | 3,000 | 54.3% ± 0.8 |
+| 16 deals, 8 decisions deep, cautious (`TAU` 0.03, unlikely actions skipped) | 1,000 | 61.2% ± 1.3 |
+| The same, trusting (`TAU` 0.01, nothing skipped) | 1,000 | 68.4% ± 1.4 |
+| Without numba: 16 deals, critic only, cautious | 3,000 | 54.3% ± 0.8 |
+
+General uses the trusting settings with 32 deals and 12 decisions. A decision takes 44 ms on average
+and 84 ms at most on one core of an Apple laptop; without numba, 64 ms and 398 ms.
 
 ## Opponents
 
