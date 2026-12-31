@@ -74,7 +74,7 @@ the search above, for three separate questions:
   than they were wherever that was poor.
 - **How good was the move?** Only what its player could see counts, so all hidden cards are imagined.
   The network's eight favourite actions are tried in 32 deals at a time, up to 128, and those clearly
-  behind drop out. The winner is then compared with the move played in *new* deals, because the first
+  behind drop out. The network's own preference breaks near ties only: at most 1.5 points. The winner is then compared with the move played in *new* deals, because the first
   ones flatter whichever came out on top: 100 at a time, until the standard error is 0.4 points (or a
   tenth of a larger loss) or after 800. Drawing
   with a Flag still to claim is compared with claiming it first.
@@ -82,9 +82,10 @@ the search above, for three separate questions:
   card that came and after every other card that could have come; luck is the difference from their
   average. A card returned with Scout is no luck. The opening hands are compared with an average deal.
 
-The difference in winning chance sets the grade: from half a point "good", from 2 points "fine", from 5
+The difference in winning chance sets the grade: from half a point "good", from 1 point "fine", from 2
 "loose", from 10 "mistake" and from 20 "blunder". Anything less, or less than the standard error, is
-"best". It is the "only move" if every other action tried gave away 10 points or more. The other actions
+"best". It is the "only move" if every other action tried gave away 10 points or more. It is a "missed win"
+if at least 10 points went and a chance of 75% or more with them. The other actions
 are listed with their chances too; those that dropped out early are rougher. There are no grades for brilliance, since the analysis cannot find moves that General's network
 would not consider.
 
@@ -93,7 +94,8 @@ would not consider.
 - **Calibration**, 4,010 positions from 720 games of Veteran against itself: positions given 7% were
   won 8% of the time, 32% won 30%, 50% won 49%, 69% won 70% and 92% won 90%.
 - **Grades against the truth**, 48 games between bots. The graded move and the suggested one were
-  played out to the end 200 times on new deals, without the critic:
+  played out to the end 200 times on new deals, without the critic. "Fine" then meant 2 to 5 points and
+  "loose" 5 to 10:
 
   | Grade | Moves | Loss shown | Loss when played out |
   | --- | --- | --- | --- |

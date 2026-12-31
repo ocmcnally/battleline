@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { GameEvent, Review, Side, Verdict } from "../protocol";
 import { CardToken, cardName, parseTroop } from "./cards";
-import { GRADE_NAMES, GradeMark, gradeOf, GRADES, isFlaw, percent } from "./grades";
+import { GRADE_NAMES, type Grade, GradeMark, gradeOf, GRADES, isFlaw, percent } from "./grades";
 import { Lines } from "./Lines";
 import { describeTurn } from "./story";
 
@@ -16,17 +16,18 @@ interface TurnVerdict {
   turn: number;
   by: Side;
   loss: number;
-  /** Some decision in it had only one good answer, and this was it. */
-  only: boolean;
+  grade: Grade;
 }
 
-const whole = (loss: number) => Math.round(loss * 100);
+const whole = (chance: number) => Math.round(chance * 100);
+const tenths = (chance: number) => Math.round(chance * 1000) / 1000;
 
 export function byTurn(moves: Verdict[]): Map<number, TurnVerdict> {
   const turns = new Map<number, TurnVerdict>();
-  for (const v of moves) {
-    const t = turns.get(v.turn) ?? { turn: v.turn, by: v.by, loss: 0, only: false };
-    turns.set(v.turn, { ...t, loss: t.loss + v.loss, only: t.only || v.only });
+  for (const { turn, by } of moves) {
+    if (turns.has(turn)) continue;
+    const verdicts = moves.filter((v) => v.turn === turn);
+    turns.set(turn, { turn, by, loss: verdicts.reduce((sum, v) => sum + v.loss, 0), grade: gradeOf(verdicts) });
   }
   return turns;
 }
@@ -90,7 +91,7 @@ function Moves({
     const turn = turns[n];
     if (!turn) return <span />;
     const verdict = graded.get(n);
-    const grade = verdict && gradeOf(verdict.loss, verdict.only);
+    const grade = verdict?.grade;
     const now = at === n + 1;
     return (
       <button type="button" ref={now ? current : undefined} aria-current={now ? "step" : undefined} onClick={() => onChoose(n + 1)}>
@@ -163,7 +164,7 @@ function Summary({
   const kinds = KINDS.map((kind) => {
     const sum = (side: Side) =>
       moves.filter((v) => v.by === side && kindOf(v, events[v.event]) === kind).reduce((n, v) => n + v.loss, 0);
-    return { kind, me: whole(sum("me")), opp: whole(sum("opp")) };
+    return { kind, me: tenths(sum("me")), opp: tenths(sum("opp")) };
   }).filter((k) => k.me || k.opp);
   const total = (side: Side) => kinds.reduce((n, k) => n + k[side], 0); // of the rounded rows, so that they add up
   const costly = of("me").filter((t) => isFlaw(t.loss)).sort((a, b) => b.loss - a.loss).slice(0, 3);
@@ -195,7 +196,7 @@ function Summary({
           {GRADES.map((grade) => (
             <tr key={grade}>
               <th scope="row"><GradeMark grade={grade} /> {GRADE_NAMES[grade]}</th>
-              {(["me", "opp"] as const).map((side) => <td key={side}>{of(side).filter((t) => gradeOf(t.loss, t.only) === grade).length}</td>)}
+              {(["me", "opp"] as const).map((side) => <td key={side}>{of(side).filter((t) => t.grade === grade).length}</td>)}
             </tr>
           ))}
         </tbody>
@@ -204,8 +205,8 @@ function Summary({
         <table>
           <thead><tr><th scope="col">Given away by</th>{heads}</tr></thead>
           <tbody>
-            {kinds.map((k) => <tr key={k.kind}><th scope="row">{k.kind}</th><td>{k.me}%</td><td>{k.opp}%</td></tr>)}
-            <tr className="total"><th scope="row">Total</th><td>{total("me")}%</td><td>{total("opp")}%</td></tr>
+            {kinds.map((k) => <tr key={k.kind}><th scope="row">{k.kind}</th><td>{percent(k.me)}</td><td>{percent(k.opp)}</td></tr>)}
+            <tr className="total"><th scope="row">Total</th><td>{percent(total("me"))}</td><td>{percent(total("opp"))}</td></tr>
           </tbody>
         </table>
       )}
@@ -217,7 +218,7 @@ function Summary({
             {costly.map((t) => (
               <li key={t.turn}>
                 <button type="button" onClick={() => onChoose(t.turn + 1)}>
-                  <GradeMark grade={gradeOf(t.loss)} /> <b>{percent(t.loss)}</b>
+                  <GradeMark grade={t.grade} /> <b>{percent(t.loss)}</b>
                   <span>You {describeTurn(turns[t.turn].filter((e) => e.kind !== "draw"))}</span>
                 </button>
               </li>

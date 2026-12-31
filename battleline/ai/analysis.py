@@ -26,7 +26,7 @@ from .rollout import pack, play_one, workspace
 from .search import DEPTH, UNDECIDED, ValueNet, determinize, outcome
 
 # The least a move must give away, in chance of winning, to earn each grade.
-GRADES = ((0.20, "blunder"), (0.10, "mistake"), (0.05, "loose"), (0.02, "fine"), (0.005, "good"))
+GRADES = ((0.20, "blunder"), (0.10, "mistake"), (0.02, "loose"), (0.01, "fine"), (0.005, "good"))
 BEST = "best"
 ONLY = 0.10  # what every other action must give away for one to be the only move
 
@@ -39,7 +39,9 @@ COMPARE, AT_MOST = (100, 800) if DEPTH else (24, 96)
 PRECISE = 0.004  # a standard error that tells half a percent from nothing
 OPEN_HANDS = 48 if DEPTH else 12  # imagined deals to judge a position with both hands known
 FIRST_PLAYER = 0.475  # what the critic gives whoever begins, on average over 20,000 deals
-TAU = 0.03  # how far the network's own preference counts when picking the best alternative
+# The network's own preference only breaks near ties: this much chance of winning per unit of logit,
+# up to a limit. It is so sure of drawing Troops that without one no Tactics card could be better.
+PREFERENCE, UNITS = 0.005, 3.0
 
 
 @njit(cache=True)
@@ -112,7 +114,7 @@ def _draw_each(root, action, cards, state, g, flags, result, mover):
 
 @dataclass(frozen=True)
 class Option:
-    steps: list[dict]  # described actions: a card, and where it goes if it is lifted first
+    steps: list[dict]  # described: a card, where it goes if it is lifted first, any Flags won
     loss: float
     played: bool
 
@@ -240,7 +242,7 @@ class Analyst:
     def _pick(self, state, ids, logits, tried, rng) -> tuple[int, np.ndarray, float]:
         """Which of ``tried`` is strongest, how far the others are behind, and its chance."""
         won = np.full((len(tried), ROUNDS * SCREEN), np.nan)
-        prior = TAU / 2 * logits[tried]
+        prior = -PREFERENCE * np.minimum(logits[tried].max() - logits[tried], UNITS)
         close = np.arange(len(tried))
         for r in range(ROUNDS):
             luck = rng.random((SCREEN, N_CARDS))
@@ -263,7 +265,7 @@ class Analyst:
         return tuple(Option(self._line(state, a), losses[a], a == action) for a in ranked)
 
     def _line(self, state, action) -> list[dict]:
-        """``action`` described, together with where a lifted card would go."""
+        """``action`` described, with where a lifted card would go and the Flags it wins."""
         if action < 0:
             return []
         steps = [describe_action(state, action)]
@@ -272,5 +274,10 @@ class Analyst:
         if s.phase in (e.REDEPLOY_TO, e.TRAITOR_TO):
             o = Observation().update(s)
             logits = self.policy.logits(o.globals, o.flags, o.act, o.act_flag, o.act_card)
-            steps.append(describe_action(s, int(o.ids[np.argmax(logits)])))
-        return steps
+            move = int(o.ids[np.argmax(logits)])
+            steps.append(describe_action(s, move))
+            e.apply(s, move)
+        if s.phase != e.OVER:
+            ft.auto_claim(s)
+        won = np.flatnonzero((s.claimed != state.claimed) & (s.claimed == state.turn))
+        return steps + [{"kind": "claim", "flag": int(f)} for f in won]

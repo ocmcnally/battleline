@@ -1,7 +1,8 @@
 import type { Review, Side } from "../protocol";
-import { GradeMark, gradeOf, isFlaw } from "./grades";
+import { GradeMark, isFlaw } from "./grades";
 import { byTurn } from "./ReviewPanel";
 
+/** Whole: the chart is only good to a few percent. The moves are compared more closely. */
 const percent = (chance: number) => `${Math.round(chance * 100)}%`;
 
 /**
@@ -42,9 +43,9 @@ export function ChanceChart({
             </>
           )}
         </svg>
-        {weak.map(({ turn, by, loss }) => (
+        {weak.map(({ turn, by, grade }) => (
           <span key={turn} className={`spot ${by}`} style={{ left: `${((turn + 1) / last) * 100}%` }}>
-            <GradeMark grade={gradeOf(loss)} />
+            <GradeMark grade={grade} />
           </span>
         ))}
         <input
