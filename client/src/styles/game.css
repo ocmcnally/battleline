@@ -24,7 +24,10 @@
   padding-right: calc(100vw - var(--room));
   overflow-x: clip;
   background: var(--south);
+  -webkit-user-select: none; /* or dragging a card drags whatever is highlighted */
+  user-select: none;
 }
+.game [draggable="true"] { -webkit-user-drag: element; }
 
 /* ── The line ── */
 .table {
