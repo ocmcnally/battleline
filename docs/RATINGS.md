@@ -31,11 +31,13 @@ thumb don't change when the network does, and its rating never moves.
 | --- | --- | --- |
 | Recruit | 1200 by definition | 1200 |
 | Veteran | 1801 ± 27, from 6,000 games | 1800 ± 210 |
-| General, with numba | 1965 ± 39, from 1,200 games | 1960 ± 210 |
+| General, with numba | 2023 ± 42, from 1,200 games | 2020 ± 210 |
 | General, without numba | 1825 ± 53, from 400 games | 1820 ± 210 |
 
-General with numba was 1872 ± 39 before it was set to trust its search more (`TAU` in
-`battleline/ai/search.py`). The computer was busy with other work during these games, which can hold
+Earlier versions of General with numba were 1872 ± 39, and 1965 ± 39 once it trusted its search more
+(`TAU` in `battleline/ai/search.py`). Since then it also takes certain wins, tries more actions and
+limits what the network's preference counts for. Without numba nothing changed but the hash: both
+versions made the same 140 decisions in two games, so the rating was copied. The computer was busy with other work during these games, which can hold
 back a search that has a time limit.
 
 A gap between bots needn't be the same against people, so the server starts with a further

@@ -61,6 +61,8 @@ def test_game_search_and_training_search_agree(depth):
     value = ValueNet({k: v.numpy() for k, v in critic.state_dict().items()})
     policy = PolicyNet({k: v.numpy() for k, v in actor.state_dict().items()})
     options = {"worlds": 3, "depth": depth, "tau": 1e-3, "floor": 0.0, "seconds": np.inf}
+    # Training searches in the plain way, without what only games have time for.
+    options |= {"candidates": 4, "extra": 0, "rounds": 1, "limit": np.inf}
     for k, s in enumerate(positions(25)):
         states = stack([s])
         b = Encoder(1).encode(states)

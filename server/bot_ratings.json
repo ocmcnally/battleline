@@ -30,6 +30,16 @@
       "rating": 1965,
       "error": 19.7,
       "games": 1200
+    },
+    "general-b7129786": {
+      "rating": 2023,
+      "error": 21.0,
+      "games": 1200
+    },
+    "general-19b84a66": {
+      "rating": 1825,
+      "error": 26.4,
+      "games": 400
     }
   }
 }

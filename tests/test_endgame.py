@@ -3,12 +3,15 @@
 import itertools
 
 import numpy as np
+import pytest
 
 from battleline import engine as e
+from battleline._jit import JIT
 from battleline.ai import features as ft
-from battleline.ai.bot import analyst
+from battleline.ai.bot import Bot, analyst
 from battleline.ai.endgame import count
 from battleline.cards import N_CARDS, N_TROOPS
+from battleline.game import Game
 from tests.test_explain import play, table
 from tests.test_search import positions
 
@@ -157,3 +160,15 @@ def test_an_opponent_about_to_win_caps_the_chance():
     assert found.wins == 0
     assert found.loses == hidden - 1  # every pair with green 8
     assert found.most == 1 - 2 / hidden
+
+
+@pytest.mark.skipif(not JIT, reason="bots only count wins with compiled code")
+def test_the_strongest_bot_takes_a_certain_win_its_network_never_considers(monkeypatch):
+    bot = Bot("general", seed=0)
+    s = one_flag_short()
+    game = Game()
+    game.state = s
+    spent = play("blue-9", 3)
+    monkeypatch.setattr(bot.search, "choose", lambda state, ids, logits: ids.tolist().index(spent))
+    after = analyst()._line(s, bot.choose(game))[1]
+    assert (after.phase == e.OVER and after.winner == 0) or count(after, 0).certain

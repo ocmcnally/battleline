@@ -26,6 +26,7 @@ def identity(level: str) -> str:
     if search := getattr(ai.Bot(level), "search", None):
         files.append("value.npz")
         settings["numba"] = JIT
+        settings["sure_wins"] = JIT  # whether it looks for wins that can be counted
         settings |= {k: v for k, v in vars(search).items() if isinstance(v, int | float)}
     digest = hashlib.sha256(repr(sorted(settings.items())).encode())
     for name in files:
