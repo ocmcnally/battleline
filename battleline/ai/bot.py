@@ -1,0 +1,89 @@
+"""Computer opponents of different strengths."""
+
+from __future__ import annotations
+
+import functools
+from pathlib import Path
+
+import numpy as np
+
+from ..cards import N_CARDS
+from ..engine import A_CLAIM, OVER
+from ..game import Game
+from .heuristic import HeuristicPolicy
+from .net import Observation, PolicyNet
+from .search import DEPTH, Search, ValueNet
+
+WEIGHTS = Path(__file__).with_name("policy.npz")
+VALUE_WEIGHTS = Path(__file__).with_name("value.npz")
+
+# Temperature 0 always plays the favourite move; higher values wander more.
+LEVELS = {
+    "recruit": ("heuristic", 1.5),
+    "veteran": ("network", 1.0),
+    "general": ("network", 0.0),
+}
+
+
+@functools.cache
+def _policy(kind: str):
+    return PolicyNet.load(WEIGHTS) if kind == "network" else HeuristicPolicy()
+
+
+@functools.cache
+def _value():
+    return ValueNet.load(VALUE_WEIGHTS) if VALUE_WEIGHTS.exists() else None
+
+
+class Bot:
+    """``depth`` sets how many decisions "general" plays out in each imagined game.
+
+    The default is as deep as is quick enough here: see ``search.DEPTH``.
+    """
+
+    def __init__(self, level: str = "general", seed: int | None = None, depth: int | None = None):
+        kind, self.temperature = LEVELS[level]
+        self.policy = _policy(kind)
+        # The strongest level also looks ahead. Without the value weights it plays unaided.
+        searches = kind == "network" and self.temperature == 0 and _value() is not None
+        self.search = None
+        if searches:
+            depth = DEPTH if depth is None else depth
+            self.search = Search(_value(), self.policy, depth=depth, seed=seed)
+        self.observation = Observation()
+        self.rng = np.random.default_rng(seed)
+
+    def choose(self, game) -> int:
+        """An action for the player to move. Uses only what that player can see."""
+        if game.state.phase == OVER:
+            raise ValueError("The game is over.")
+        legal = game.legal_actions()
+        claims = [a for a in legal if A_CLAIM <= a < A_CLAIM + 9]
+        if claims:
+            return claims[0]
+        if len(legal) == 1:
+            return legal[0]
+        o = self.observation.update(game.state)
+        logits = self.policy.logits(o.globals, o.flags, o.act, o.act_flag, o.act_card)
+        if self.search:
+            return int(o.ids[self.search.choose(game.state, o.ids, logits)])
+        if self.temperature > 0:
+            logits = logits / self.temperature + self.rng.gumbel(size=len(logits))
+        return int(o.ids[int(np.argmax(logits))])
+
+
+def warm_up() -> None:
+    """Compile everything a bot needs, which takes most of a minute the first time.
+
+    Run ``python -m battleline.ai.bot`` once after installing, so that no player waits for it.
+    Later processes load the compiled code from disk. Does nothing useful without numba.
+    """
+    game = Game(order=list(range(N_CARDS)))
+    bots = [Bot(level, seed=0) for level in LEVELS]
+    for turn in range(12):
+        actions = [bot.choose(game) for bot in bots]
+        game.play(game.turn, actions[turn % len(bots)])
+
+
+if __name__ == "__main__":
+    warm_up()
