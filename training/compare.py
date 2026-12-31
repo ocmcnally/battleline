@@ -36,6 +36,8 @@ class Side:
         self.heuristic = bot._policy("heuristic")
         self._switch()
         self.bot = bot.Bot(level, seed)
+        if self.bot.search:
+            self.bot.search.seconds = float("inf")  # a busy machine must not make it play worse
         for name, number in settings.items():
             setattr(self.bot if name == "temperature" else self.bot.search, name, number)
 
