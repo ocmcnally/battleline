@@ -154,18 +154,29 @@ export interface Replay {
   events: GameEvent[];
 }
 
-export type Grade = "best" | "fine" | "loose" | "mistake" | "blunder";
-
 /** How good one decision was, going by what its player could see. */
 export interface Verdict {
   turn: number;
   event: number;
   by: Side;
-  grade: Grade;
-  /** Chance of winning given away, 0 to 1. */
+  /** Chance of winning given away, 0 to 1. Exactly 0 when nothing clearly stronger was found. */
   loss: number;
   /** What would have been stronger. */
   better: Omit<GameEvent, "by">[];
+  /** Every other option was a mistake or worse. */
+  only: boolean;
+  /** Of winning after the strongest option, going by what the player could see. */
+  chance: number | null;
+  /** The strongest first. Empty if there was no choice between actions. */
+  options: { steps: Omit<GameEvent, "by">[]; loss: number; played: boolean }[];
+}
+
+/** What one drawn card was worth to its player next to the average card, in chance of winning. */
+export interface Draw {
+  turn: number;
+  event: number;
+  by: Side;
+  luck: number;
 }
 
 export interface Review {
@@ -174,4 +185,7 @@ export interface Review {
   /** My chance of winning in each frame of the replay, with both hands known. */
   chances: (number | null)[];
   moves: Verdict[];
+  /** How much the opening hands favored me. */
+  deal_luck: number | null;
+  draws: Draw[];
 }

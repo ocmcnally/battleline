@@ -66,37 +66,55 @@ and 84 ms at most on one core of an Apple laptop; without numba, 64 ms and 398 m
 
 After a game, the review page shows who was winning at each turn and grades every decision
 (`battleline/ai/analysis.py`, run in the background by `server/review.py`). It uses the same parts as
-the search above, for two separate questions:
+the search above, for three separate questions:
 
 - **Who is winning?** Both hands are taken as they are and only the order of the decks is imagined.
-  48 deals are played on for 12 decisions, then judged by the critic.
+  48 deals are played on for 12 decisions, then judged by the critic. The player to move begins with
+  the strongest action found below. Beginning with the network's favourite made positions look worse
+  than they were wherever that was poor.
 - **How good was the move?** Only what its player could see counts, so all hidden cards are imagined.
-  The network's eight favourite actions are tried in 24 deals. The best of them is then compared with
-  the move played in 96 *new* deals, because the first 24 flatter whichever came out on top. Drawing
+  The network's eight favourite actions are tried in 32 deals at a time, up to 128, and those clearly
+  behind drop out. The winner is then compared with the move played in *new* deals, because the first
+  ones flatter whichever came out on top: 100 at a time, until the standard error is 0.4 points (or a
+  tenth of a larger loss) or after 800. Drawing
   with a Flag still to claim is compared with claiming it first.
+- **How lucky was the draw?** Both hands are taken as they are. The critic judges the position after the
+  card that came and after every other card that could have come; luck is the difference from their
+  average. A card returned with Scout is no luck. The opening hands are compared with an average deal.
 
-The difference in winning chance, less one standard error, sets the grade: from 2 points "fine", from 5
-"loose", from 10 "mistake", from 20 "blunder", and otherwise "best". There are no grades for brilliance,
-since the analysis cannot find moves that General's network would not consider.
+The difference in winning chance sets the grade: from half a point "good", from 2 points "fine", from 5
+"loose", from 10 "mistake" and from 20 "blunder". Anything less, or less than the standard error, is
+"best". It is the "only move" if every other action tried gave away 10 points or more. The other actions
+are listed with their chances too; those that dropped out early are rougher. There are no grades for brilliance, since the analysis cannot find moves that General's network
+would not consider.
 
 `python -m training.check_analysis` measures whether this can be trusted. With the first weights:
 
-- **Calibration**, 2,773 positions from 500 games of Veteran against itself: positions given 25% were
-  won 23% of the time, 55% won 53%, 75% won 71%, 85% won 77% and 97% won 95%.
-- **Grades against the truth**, 24 games between bots. The graded move and the suggested one were
+- **Calibration**, 4,010 positions from 720 games of Veteran against itself: positions given 7% were
+  won 8% of the time, 32% won 30%, 50% won 49%, 69% won 70% and 92% won 90%.
+- **Grades against the truth**, 48 games between bots. The graded move and the suggested one were
   played out to the end 200 times on new deals, without the critic:
 
   | Grade | Moves | Loss shown | Loss when played out |
   | --- | --- | --- | --- |
-  | Fine (a sample) | 13 | 4.7% | 5.5% ± 1.5 |
-  | Loose | 28 | 8.6% | 7.9% ± 0.8 |
-  | Mistake | 10 | 14.8% | 17.1% ± 2.3 |
-  | Blunder | 10 | 45.8% | 48.0% ± 7.5 |
+  | Good (half of them) | 123 | 1.1% | 1.0% ± 0.4 |
+  | Fine (half of them) | 111 | 3.2% | 3.4% ± 0.4 |
+  | Loose | 66 | 6.7% | 7.2% ± 0.6 |
+  | Mistake | 26 | 13.1% | 14.4% ± 1.2 |
+  | Blunder | 22 | 40.9% | 42.1% ± 5.5 |
 
   The same network plays these games out, so this shows that the numbers are consistent, not that
-  the network's idea of good play is right.
-- **Players**: per game Recruit gave away 0.44 wins, Veteran 0.32 and General 0.07. General is
-  flattered, as it chooses its moves in much the same way.
+  the network's idea of good play is right. A single small loss can still be wrong: 44% of the "good"
+  moves showed no loss when played out, though 200 games are too few to settle one move.
+- **Repeatability**: a second analysis with other imagined deals gave the same grade 96% of the time.
+- **Players**, the same 48 games: per turn Recruit gave away 2.1% on average, Veteran 1.4% and General
+  0.2%. The summary compares a player with these. General is flattered, as it chooses its moves in much
+  the same way.
+- **Luck**, 720 games of Veteran against itself: each point of luck was worth 0.94 points of winning.
+  Players more than 40 points lucky won 84% of their games, those more than 40 unlucky 9%.
+
+`TYPICAL` in `client/src/game/ReviewPanel.tsx` and `FIRST_PLAYER` in `analysis.py` belong to these
+weights and need measuring again when the weights change.
 
 ## Opponents
 

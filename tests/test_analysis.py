@@ -1,8 +1,10 @@
+import itertools
+
 import numpy as np
 
 from battleline import Game
 from battleline import engine as e
-from battleline.ai.analysis import shuffle_decks
+from battleline.ai.analysis import Option, Verdict, shuffle_decks
 from battleline.ai.bot import analyst
 from battleline.cards import N_CARDS
 from tests.test_search import positions, shuffle_hidden
@@ -72,3 +74,63 @@ def test_drawing_instead_of_claiming_the_winning_flag_is_a_blunder():
     assert verdict.loss == 1
     assert verdict.better == [{"kind": "claim", "flag": 2}]
     assert analyst().judge(s, e.A_CLAIM + 2) is None
+    assert analyst().chance(s, 0, first=e.A_CLAIM + 2) == 1
+
+
+def test_luck_evens_out_over_the_cards_that_could_have_come():
+    uneven = 0
+    draws = (
+        (s, d, int(s.deck_n[d]))
+        for s in positions(80, seed=4)
+        for d in range(2)
+        if s.phase == e.DRAW and 1 < s.deck_n[d] < 30 and not s.known_top[:, d].max()
+    )
+    for s, d, n in itertools.islice(draws, 6):
+        each = []
+        for i in range(n):
+            t = s.copy()
+            t.deck[d, [i, n - 1]] = s.deck[d, [n - 1, i]]
+            each.append(analyst().luck(t, e.A_DECK + d))
+        assert abs(sum(each)) < 1e-4
+        uneven += len(set(each)) > 1
+    assert uneven > 3
+
+
+def test_a_card_put_back_with_scout_is_not_luck():
+    s = next(s for s in positions(300, seed=6) if s.known_top[:, 0].max() and s.phase != e.OVER)
+    assert analyst().luck(s, e.A_DECK) == 0
+
+
+def test_only_draws_are_lucky():
+    game = Game()
+    assert analyst().luck(game.state, game.view(0)["legal"][0]["id"]) is None
+
+
+def test_options_are_ranked_and_agree_with_the_verdict():
+    judged = 0
+    mask = np.zeros(e.N_ACTIONS, np.int8)
+    for s in positions(6, seed=11):
+        e.legal_mask(s, mask)
+        verdict = analyst().judge(s, int(np.flatnonzero(mask)[0]), seed=2)
+        if not verdict or not verdict.options:
+            continue
+        judged += 1
+        losses = [o.loss for o in verdict.options]
+        assert losses == sorted(losses)
+        assert losses[0] == 0
+        assert [o.loss for o in verdict.options if o.played] == [verdict.loss]
+        assert 0 <= verdict.chance <= 1
+    assert judged > 2
+
+
+def test_the_only_move_leaves_every_other_far_behind():
+    def verdict(*losses, played=0):
+        options = tuple(Option([], loss, i == played) for i, loss in enumerate(losses))
+        return Verdict(
+            "best" if losses[played] == 0 else "mistake", losses[played], [], 0, 0.5, options
+        )
+
+    assert verdict(0, 0.1, 0.3).only
+    assert not verdict(0, 0.09, 0.3).only
+    assert not verdict(0, 0.1, 0.3, played=1).only
+    assert not verdict(0).only
