@@ -1,8 +1,9 @@
 """Glicko-2 rating system — single-game update."""
+
 import math
 
 _SCALE = 173.7178
-_TAU   = 0.5   # system constant controlling volatility change rate
+_TAU = 0.5  # system constant controlling volatility change rate
 
 
 def _g(phi: float) -> float:
@@ -15,14 +16,13 @@ def _E(mu: float, mu_j: float, phi_j: float) -> float:
 
 def _new_volatility(phi: float, sigma: float, delta: float, v: float) -> float:
     """Illinois algorithm to converge on new volatility."""
-    a      = math.log(sigma**2)
+    a = math.log(sigma**2)
     delta2 = delta**2
-    phi2   = phi**2
+    phi2 = phi**2
 
     def f(x: float) -> float:
         ex = math.exp(x)
-        return (ex * (delta2 - phi2 - v - ex) / (2 * (phi2 + v + ex)**2)
-                - (x - a) / _TAU**2)
+        return ex * (delta2 - phi2 - v - ex) / (2 * (phi2 + v + ex) ** 2) - (x - a) / _TAU**2
 
     A = a
     if delta2 > phi2 + v:
@@ -35,7 +35,7 @@ def _new_volatility(phi: float, sigma: float, delta: float, v: float) -> float:
 
     fA, fB = f(A), f(B)
     for _ in range(100):
-        C  = A + (A - B) * fA / (fB - fA)
+        C = A + (A - B) * fA / (fB - fA)
         fC = f(C)
         if fC * fB <= 0:
             A, fA = B, fB
@@ -48,28 +48,31 @@ def _new_volatility(phi: float, sigma: float, delta: float, v: float) -> float:
 
 
 def update(
-    r: float, rd: float, sigma: float,
-    r_opp: float, rd_opp: float,
+    r: float,
+    rd: float,
+    sigma: float,
+    r_opp: float,
+    rd_opp: float,
     score: float,
 ) -> tuple[float, float, float]:
     """
     Return (new_r, new_rd, new_sigma) after one game.
     score: 1.0 = win, 0.5 = draw, 0.0 = loss
     """
-    mu    = (r     - 1500) / _SCALE
-    phi   = rd     / _SCALE
-    mu_j  = (r_opp - 1500) / _SCALE
+    mu = (r - 1500) / _SCALE
+    phi = rd / _SCALE
+    mu_j = (r_opp - 1500) / _SCALE
     phi_j = rd_opp / _SCALE
 
-    g_j   = _g(phi_j)
-    e_j   = _E(mu, mu_j, phi_j)
-    v     = 1.0 / (g_j**2 * e_j * (1 - e_j))
+    g_j = _g(phi_j)
+    e_j = _E(mu, mu_j, phi_j)
+    v = 1.0 / (g_j**2 * e_j * (1 - e_j))
     delta = v * g_j * (score - e_j)
 
     new_sigma = _new_volatility(phi, sigma, delta, v)
-    phi_star  = math.sqrt(phi**2 + new_sigma**2)
-    new_phi   = 1.0 / math.sqrt(1.0 / phi_star**2 + 1.0 / v)
-    new_mu    = mu + new_phi**2 * g_j * (score - e_j)
+    phi_star = math.sqrt(phi**2 + new_sigma**2)
+    new_phi = 1.0 / math.sqrt(1.0 / phi_star**2 + 1.0 / v)
+    new_mu = mu + new_phi**2 * g_j * (score - e_j)
 
     return (
         _SCALE * new_mu + 1500,
