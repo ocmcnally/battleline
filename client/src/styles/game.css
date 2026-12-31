@@ -317,6 +317,7 @@
 }
 /* A solid name plate marks whose turn it is. */
 .who.active strong { padding-inline: 0.45em; background: var(--ink); color: #fff; }
+.who .rating { font-weight: 700; font-variant-numeric: tabular-nums; }
 .score { font-weight: 550; }
 .away { color: #8a0f24; font-weight: 700; }
 .clock { padding: 0 0.4em; font-size: 1.3rem; font-stretch: 85%; font-weight: 750; font-variant-numeric: tabular-nums; }

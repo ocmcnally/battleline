@@ -1,5 +1,5 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
-import type { Category, Rating } from "../protocol";
+import type { Category, Ranked, Rating } from "../protocol";
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -66,11 +66,6 @@ export async function saveName(id: string, name: string): Promise<void> {
     .update({ display_name: name, username_customized: true })
     .eq("id", id);
   if (error) throw new Error(error.message);
-}
-
-export interface Ranked extends Rating {
-  name: string;
-  games: number;
 }
 
 export async function loadLeaderboard(c: Category): Promise<Ranked[]> {

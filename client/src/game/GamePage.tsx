@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "../lib/Dialog";
+import { showRating } from "../lib/rating";
 import { go } from "../lib/route";
 import { playCardSound, playTacticSound } from "../lib/sound";
 import { PHONE, useMedia } from "../lib/useMedia";
@@ -298,9 +299,16 @@ function Player({ side, room, view, name }: { side: Side; room: ActiveRoom; view
   const { points, clock } = room;
   const flags = view.flags.filter((f) => f.claimed === side).length;
   const active = room.view.turn === side;
+  const rating = room.ratings[side];
   return (
     <div className={`who ${active ? "active" : ""}`}>
       <strong title={name}>{name}</strong>
+      {rating && (
+        <span className="rating" title={`${name}'s rating`}>
+          {showRating({ ...rating, margin: undefined })}
+          {rating.margin ? <span className="wide-only"> ± {rating.margin}</span> : null}
+        </span>
+      )}
       <span className="score">
         {flags} {flags === 1 ? "Flag" : "Flags"}, {view.tactics_played[side]} Tactics
         <span className="wide-only"> played</span>
@@ -327,17 +335,18 @@ function Result({
   send: (message: object) => void;
   onClose: () => void;
 }) {
-  const { view, points, rematch, ratings } = room;
+  const { view, points, rematch } = room;
   const last = room.events.at(-1);
   const how =
-    last?.kind === "resign" || last?.kind === "timeout"
+    last?.kind === "resign" || last?.kind === "timeout" || last?.kind === "abandon"
       ? <>{last.by === "me" ? "You" : names.opp} {describeTurn([last])}.</>
       : view.drawn_game
         ? "Neither side could move, and no Flag could be claimed."
         : flagsOf(room, view.winner!) >= 5
           ? "An Envelopment: five Flags."
           : "A Breakthrough: three Flags in a row.";
-  const change = ratings && ratings.me.after.rating - ratings.me.before.rating;
+  const change = room.rating_changes?.me;
+  const gain = change ? change.after.rating - change.before.rating : 0;
   return (
     <Dialog title={outcome(room, names.opp).slice(0, -1)} onClose={onClose}>
       <p>{how}</p>
@@ -357,10 +366,10 @@ function Result({
           <tr><th scope="row">{names.me}</th><td>{flagsOf(room, "me")}</td><td>{points.me}</td></tr>
         </tbody>
       </table>
-      {ratings && (
+      {change && (
         <p>
-          Your {room.terms.category} rating is now <b>{ratings.me.after.rating}</b> (
-          {change! >= 0 ? "+" : "−"}{Math.abs(change!)}).
+          Your {room.bot ? "rating against the computer" : `${room.terms.category} rating`} is
+          now <b>{showRating(change.after)}</b> ({gain >= 0 ? "+" : "−"}{Math.abs(gain)}).
         </p>
       )}
       <div className="buttons">
