@@ -1,0 +1,35 @@
+{
+  "anchor": "recruit-682735fb",
+  "bots": {
+    "recruit-682735fb": {
+      "rating": 1200,
+      "error": 0.0,
+      "games": 6000
+    },
+    "veteran-767646b7": {
+      "rating": 1801,
+      "error": 13.5,
+      "games": 6000
+    },
+    "general-6d495a8b": {
+      "rating": 1805,
+      "error": 13.5,
+      "games": 6000
+    },
+    "general-41ba20e2": {
+      "rating": 1872,
+      "error": 19.4,
+      "games": 1000
+    },
+    "general-2848e264": {
+      "rating": 1825,
+      "error": 26.4,
+      "games": 400
+    },
+    "general-cf50dc52": {
+      "rating": 1965,
+      "error": 19.7,
+      "games": 1200
+    }
+  }
+}
