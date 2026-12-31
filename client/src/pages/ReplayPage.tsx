@@ -211,6 +211,12 @@ function Explanation({ onClose }: { onClose: () => void }) {
         could see. How often a Flag is won is counted over games the computer played on from there.
       </p>
       <p>
+        <b>Possible hands</b> are counted exactly, close to the end. Every hand the opponent could have
+        had is tried with every reply. The move wins next turn against the hands counted; against the
+        others, the opponent has a reply that stops it for now. All hands count the same, so the chance
+        of winning is at least that share.
+      </p>
+      <p>
         These are estimates, usually good to about half a percent. The analysis can also miss a plan
         that General wouldn't think of. General looks a little better than it is, since the analysis
         thinks the same way.

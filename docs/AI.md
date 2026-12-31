@@ -101,7 +101,7 @@ none if nothing clear separates the moves. They come from two sources:
   Troop card beats, a claim that a card in hand would prove next turn, a finished formation that one or
   two cards still beat and how many of the opponent's possible hands have them, a Flag given up or
   reopened. A card on the table can prove a Flag somewhere else, and that is pointed out.
-- **Counting.** If a move gave away 5 points or more, or was the only one, both moves are played out to
+- **Counting games.** If a move gave away 5 points or more, or was the only one, both moves are played out to
   the end in the same 200 imagined deals, which adds about a tenth to the analysis. A rule about a Flag
   is only given as the reason if that Flag then does better. If there is room left, the Flag that is won
   much more often is named.
@@ -114,6 +114,32 @@ for Flags that the moves have to do with, and only from 15 points up. Over 62 pa
 plausible moves with a clear count, both also played out 8 times with search on both sides: the 34 that
 pass this test claimed a gap of 28 points on average and search showed 24 ± 4 (9% went the other way); the
 28 left out claimed 17 and showed 12 ± 4 (14% the other way).
+
+### The end of the game
+
+Solving whole endgames was tried and does not work here. Of 1,181 games of Veteran against itself, 1%
+ever emptied the Troop deck, and 30% got it down to five cards, so the opponent's hand is almost never
+known. Even with every card face up, a search of 100,000 nodes settled 9 of 10 positions one
+turn before the end of a game, 5 of 10 two turns before it and 1 of 9 four turns before it. It would also answer the wrong
+question, since it assumes that both players see everything.
+
+One thing can be counted exactly without that assumption (`battleline/ai/endgame.py`): whether a move wins
+next turn. In between the opponent plays one card, and every card they could hold is tried everywhere it
+could go. A hand stops the win if it has a card that does, so the possible hands can be counted: "This wins
+next turn against 111,384 of 148,512 possible hands". My next move is made after seeing their reply, so
+nobody is assumed to see a hidden card. The hands that let the opponent win at once are counted the same
+way. A test compares both counts with playing out every hand, reply and answer in full.
+
+What the numbers mean:
+
+- Every hand that fits what the player saw counts the same, whatever the opponent's play suggested.
+- The card drawn in between is left out, and against the other hands the win is only delayed. So the share
+  is the least the chance of winning can be. In the same way the hands that win for the opponent
+  cap it. Where an estimate lies outside these limits, the limit replaces it.
+- If a move wins against every hand, it is a certain win, and any move without one is graded against that.
+  All legal moves are tried for this, not only the network's favorites.
+
+FREQUENCY
 
 `python -m training.check_analysis` measures whether this can be trusted. With the first weights:
 

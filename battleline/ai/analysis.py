@@ -20,7 +20,7 @@ from .. import engine as e
 from .._jit import njit
 from ..cards import N_CARDS
 from ..game import describe_action
-from . import explain
+from . import endgame, explain
 from . import features as ft
 from .net import Observation, PolicyNet
 from .rollout import pack, play_one, workspace
@@ -86,6 +86,10 @@ def _imagine(net, depth, root, face_up, action, luck, state, room, g, flags, res
             ft.observe(s, s.turn if p == 0 else 1 - s.turn, g[p, w], flags[p, w])
 
 
+def _grade(loss: float) -> str:
+    return next((name for least, name in GRADES if loss >= least), BEST)
+
+
 def _copy(state):
     s = e.new_states(1)
     s[0] = state
@@ -131,6 +135,8 @@ class Verdict:
     best: int  # that action's number; -1 if claiming was all there was to do
     chance: float | None = None  # of winning after the best action, by what the player could see
     options: tuple[Option, ...] = ()  # the strongest first, with the action played among them
+
+    certain: bool = False  # the best action wins next turn, whatever the opponent holds
 
     @property
     def only(self) -> bool:
@@ -222,8 +228,7 @@ class Analyst:
             best = int(o.ids[top[lead]])
             losses = dict(zip(o.ids[top].tolist(), behind.tolist(), strict=True))
             if best == action and not claims:
-                options = self._options(claimed, losses, action, rng)
-                return Verdict(BEST, 0.0, [], action, chance, options)
+                return self._verdict(claimed, losses, action, chance, rng)
 
         # Compare on new deals: the ones used for choosing flatter whatever was chosen.
         gaps = np.empty(0)
@@ -236,12 +241,43 @@ class Analyst:
                 break  # known well enough, or surely nothing
         if loss < max(error, GRADES[-1][0]):  # too little to be sure of
             loss = 0.0
-        grade = next((name for least, name in GRADES if loss >= least), BEST)
-        better = claims + self._line(claimed, best)[0] if loss else []
         if claims or best < 0:  # not a choice between actions
-            return Verdict(grade, loss, better, best)
-        options = self._options(claimed, losses | {action: loss}, action, rng)
-        return Verdict(grade, loss, better, best, chance, options)
+            better = claims + self._line(claimed, best)[0] if loss else []
+            return Verdict(_grade(loss), loss, better, best)
+        return self._verdict(claimed, losses | {action: loss}, action, chance, rng)
+
+    def _verdict(self, state, losses: dict[int, float], action: int, chance: float, rng) -> Verdict:
+        """The verdict on ``action``, given the estimates. Near the end, some are replaced."""
+        counts = self._counts(state, losses)
+        if counts:
+            # A count over every possible hand beats an estimate wherever the two disagree.
+            chances = {a: chance - loss for a, loss in losses.items()}
+            for a, c in counts.items():
+                chances[a] = min(max(chances.get(a, 0.0), c.least), c.most)
+            chance = max(chances.values())
+            losses = {a: chance - c for a, c in chances.items()}
+            if losses[action] < GRADES[-1][0]:
+                losses[action] = 0.0
+        best = min(losses, key=lambda a: (losses[a], a != action))
+        loss = losses[action]
+        better = self._line(state, best)[0] if loss else []
+        options = self._options(state, losses, action, counts, rng)
+        certain = best in counts and counts[best].certain
+        return Verdict(_grade(loss), loss, better, best, chance, options, certain)
+
+    def _counts(self, state, losses: dict[int, float]) -> dict[int, endgame.Count]:
+        """What can be counted exactly after the actions tried, and after any other sure to win."""
+        if state.phase not in (e.PLAY, e.REDEPLOY_TO, e.TRAITOR_TO):
+            return {}  # a draw settles nothing on the table
+        me = int(state.turn)
+        counts = {a: endgame.count(self._line(state, a)[1], me) for a in losses}
+        if not any(c and c.certain for c in counts.values()) and endgame.near(state, me):
+            for a in Observation().update(state).ids.tolist():
+                c = None if a in counts else endgame.count(self._line(state, a)[1], me)
+                if c and c.certain:
+                    counts[a] = c
+                    break
+        return {a: c for a, c in counts.items() if c}
 
     def _pick(self, state, ids, logits, tried, rng) -> tuple[int, np.ndarray, float]:
         """Which of ``tried`` is strongest, how far the others are behind, and its chance."""
@@ -264,7 +300,7 @@ class Analyst:
         behind = np.maximum(np.nanmean(won[best] - won, axis=1), 0.0)
         return best, behind, float(np.nanmean(won[best]))
 
-    def _options(self, state, losses: dict[int, float], action: int, rng) -> tuple[Option, ...]:
+    def _options(self, state, losses, action: int, counts, rng) -> tuple[Option, ...]:
         """All that was tried, the strongest first, each explained next to its rival.
 
         The strongest is held against the action played, or else the runner-up, and all others
@@ -282,15 +318,18 @@ class Analyst:
             after = lines[a][1]
             moves[a] = explain.Move(a, after, losses[a], explain.survey(after, state.turn))
         rival = action if action != best else others[0]
-        counts = {}
+        ends = {}
         if self.depth and losses[rival] >= (EXPLAIN if rival == action else ONLY):
             luck = rng.random((explain.DEALS, N_CARDS))
-            ends = [explain.play_out(self.net, state, a, luck) for a in (best, rival)]
-            counts = {best: ends, rival: ends[::-1]}
+            both = [explain.play_out(self.net, state, a, luck) for a in (best, rival)]
+            ends = {best: both, rival: both[::-1]}
         options = []
         for a in ranked:
-            against = moves[rival if a == best else best]
-            why = explain.compare(state, was, moves[a], against, counts.get(a))
+            other = rival if a == best else best
+            why = explain.compare(state, was, moves[a], moves[other], ends.get(a))
+            if a in counts and moves[a].after.phase != e.OVER:
+                counted = explain.counted(counts[a], counts.get(other))
+                why = counted if counts[a].certain else (counted + why)[: explain.MOST]
             options.append(Option(lines[a][0], losses[a], a == action, why))
         return tuple(options)
 
