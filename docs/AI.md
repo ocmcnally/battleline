@@ -71,16 +71,18 @@ the search above, for three separate questions:
 - **Who is winning?** Both hands are taken as they are and only the order of the decks is imagined.
   48 deals are played on for 12 decisions, then judged by the critic.
 - **How good was the move?** Only what its player could see counts, so all hidden cards are imagined.
-  The network's eight favourite actions are tried in 24 deals. The best of them is then compared with
-  the move played in 96 *new* deals, because the first 24 flatter whichever came out on top. Drawing
+  The network's eight favourite actions are tried in 32 deals and the best three in 96 more. The
+  winner is then compared with the move played in *new* deals, because the first ones flatter
+  whichever came out on top: 100 at a time, until the standard error is 0.4 points or after 800. Drawing
   with a Flag still to claim is compared with claiming it first.
 - **How lucky was the draw?** Both hands are taken as they are. The critic judges the position after the
   card that came and after every other card that could have come; luck is the difference from their
   average. A card returned with Scout is no luck. The opening hands are compared with an average deal.
 
-The difference in winning chance, less one standard error, sets the grade: from 2 points "fine", from 5
-"loose", from 10 "mistake", from 20 "blunder", and otherwise "best". There are no grades for brilliance,
-since the analysis cannot find moves that General's network would not consider.
+The difference in winning chance sets the grade: from half a point "good", from 2 points "fine", from 5
+"loose", from 10 "mistake" and from 20 "blunder". Anything less, or less than the standard error, is
+"best". There are no grades for brilliance, since the analysis cannot find moves that General's network
+would not consider.
 
 `python -m training.check_analysis` measures whether this can be trusted. With the first weights:
 

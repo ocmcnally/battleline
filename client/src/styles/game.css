@@ -436,6 +436,7 @@
 
 .grade { width: 0.8em; height: 0.8em; overflow: visible; stroke: var(--ink); stroke-width: 1.2; vertical-align: -0.03em; }
 .grade.best { fill: none; stroke: var(--green); stroke-width: 2.4; }
+.grade.good { fill: none; stroke: var(--green); stroke-width: 2; }
 .grade.fine { fill: var(--ink-soft); stroke: none; }
 .grade.loose { fill: var(--yellow); }
 .grade.mistake { fill: var(--orange); }
@@ -484,9 +485,10 @@
 .moves .at { margin-right: 0.35em; }
 .moves .won { font-weight: 650; }
 .moves :is(.at, .won) { display: inline-block; }
-.moves .mark { flex: none; display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.moves .mark { flex: none; display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.moves .mark.flaw { font-weight: 700; }
 .moves .grade { width: 0.95rem; height: 0.95rem; }
-.moves [aria-current] .grade.best { stroke: #7fd6a4; }
+.moves [aria-current] .grade:is(.best, .good) { stroke: #7fd6a4; }
 .moves [aria-current] .grade.fine { fill: #fff; }
 .moves [aria-current] .grade:is(.loose, .mistake, .blunder) { stroke: #fff; }
 
@@ -500,7 +502,6 @@
 .overview td { width: 5rem; font-weight: 650; }
 .overview p + table { margin-top: 0.4rem; }
 .overview .total > * { border-top: 2px solid var(--ink); font-weight: 700; }
-.overview .note { color: var(--ink-soft); font-size: 0.9rem; }
 .scale { list-style: none; margin-top: 0.3rem; }
 .scale li { display: grid; grid-template-columns: 9rem 1fr 2.4rem; align-items: center; gap: 0.6rem; color: var(--ink-soft); }
 .scale li.here { color: var(--ink); font-weight: 700; }
@@ -511,7 +512,7 @@
 .costly { list-style: none; margin-top: 0.3rem; }
 .costly button { display: flex; align-items: baseline; gap: 0.5rem; width: calc(100% + 1rem); margin-inline: -0.5rem; padding: 0.35rem 0.5rem; border: 0; background: none; line-height: 1.35; text-align: left; cursor: pointer; }
 .costly button:hover { background: var(--south); }
-.costly b { min-width: 1.9rem; font-variant-numeric: tabular-nums; }
+.costly b { min-width: 2.6rem; font-variant-numeric: tabular-nums; }
 .costly .grade { flex: none; }
 @media (min-width: 1100px) {
   .with-panel { --room: calc(100vw - 24rem); }

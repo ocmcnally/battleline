@@ -1,31 +1,29 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { GameEvent, Review, Side, Verdict } from "../protocol";
 import { CardToken, cardName, parseTroop } from "./cards";
-import { GRADE_NAMES, GradeMark, GRADES, isFlaw, worse } from "./grades";
+import { GRADE_NAMES, GradeMark, gradeOf, GRADES, isFlaw, percent } from "./grades";
 import { describeTurn } from "./story";
 
 export type Tab = "summary" | "moves";
 type Names = Record<Side, string>;
 
-/** Points given away per turn, on average, in games between the bots: see `training/check_analysis.py`. */
+/** Percent of winning chance given away per turn, on average, in games between the bots: see `training/check_analysis.py`. */
 const TYPICAL = { General: 0.1, Veteran: 1.1, Recruit: 2.1 };
 
-/** The graver of a turn's verdicts, with everything the turn gave away. */
+/** Everything a turn gave away. */
 interface TurnVerdict {
   turn: number;
   by: Side;
-  grade: Verdict["grade"];
   loss: number;
 }
 
-const given = (v: Verdict) => (v.grade === "best" ? 0 : v.loss);
 const whole = (loss: number) => Math.round(loss * 100);
 
 export function byTurn(moves: Verdict[]): Map<number, TurnVerdict> {
   const turns = new Map<number, TurnVerdict>();
   for (const v of moves) {
-    const t = turns.get(v.turn) ?? { turn: v.turn, by: v.by, grade: v.grade, loss: 0 };
-    turns.set(v.turn, { ...t, grade: worse(v.grade, t.grade) ? v.grade : t.grade, loss: t.loss + given(v) });
+    const t = turns.get(v.turn) ?? { turn: v.turn, by: v.by, loss: 0 };
+    turns.set(v.turn, { ...t, loss: t.loss + v.loss });
   }
   return turns;
 }
@@ -86,15 +84,16 @@ function Moves({
     const turn = turns[n];
     if (!turn) return <span />;
     const verdict = graded.get(n);
+    const grade = verdict && gradeOf(verdict.loss);
     const now = at === n + 1;
     return (
       <button type="button" ref={now ? current : undefined} aria-current={now ? "step" : undefined} onClick={() => onChoose(n + 1)}>
         <span className="what">{brief(turn)}</span>
-        {verdict && (
-          <span className="mark" title={GRADE_NAMES[verdict.grade]}>
-            {isFlaw(verdict.grade) && whole(verdict.loss)}
-            <GradeMark grade={verdict.grade} />
-            <span className="sr-only">{GRADE_NAMES[verdict.grade]}</span>
+        {grade && (
+          <span className={`mark ${isFlaw(verdict.loss) ? "flaw" : ""}`} title={GRADE_NAMES[grade]}>
+            {verdict.loss > 0 && percent(verdict.loss)}
+            <GradeMark grade={grade} />
+            <span className="sr-only">{GRADE_NAMES[grade]}</span>
           </span>
         )}
       </button>
@@ -157,11 +156,11 @@ function Summary({
   const perTurn = (side: Side) => (lost(of(side)) / Math.max(1, turns.filter((t) => t[0].by === side).length)) * 100;
   const kinds = KINDS.map((kind) => {
     const sum = (side: Side) =>
-      moves.filter((v) => v.by === side && kindOf(v, events[v.event]) === kind).reduce((n, v) => n + given(v), 0);
+      moves.filter((v) => v.by === side && kindOf(v, events[v.event]) === kind).reduce((n, v) => n + v.loss, 0);
     return { kind, me: whole(sum("me")), opp: whole(sum("opp")) };
   }).filter((k) => k.me || k.opp);
   const total = (side: Side) => kinds.reduce((n, k) => n + k[side], 0); // of the rounded rows, so that they add up
-  const costly = of("me").filter((t) => isFlaw(t.grade)).sort((a, b) => b.loss - a.loss).slice(0, 3);
+  const costly = of("me").filter((t) => isFlaw(t.loss)).sort((a, b) => b.loss - a.loss).slice(0, 3);
   const scale = [
     { name: "You", value: perTurn("me"), player: true },
     { name: names.opp, value: perTurn("opp"), player: true },
@@ -173,14 +172,13 @@ function Summary({
     <>
       <p className="lead">{judgement(perTurn("me"), perTurn("opp"), names.opp)}</p>
       <section>
-        <h3>Points given away per turn</h3>
-        <p className="note">A point is 1% of the chance of winning.</p>
+        <h3>Winning chance given away per turn</h3>
         <ul className="scale">
           {scale.map((s) => (
             <li key={s.name} className={s.player ? "here" : ""}>
               <span>{s.name}</span>
               <i style={{ width: `${(s.value / longest) * 100}%` }} />
-              <b>{s.value.toFixed(1)}</b>
+              <b>{s.value.toFixed(1)}%</b>
             </li>
           ))}
         </ul>
@@ -191,17 +189,17 @@ function Summary({
           {GRADES.map((grade) => (
             <tr key={grade}>
               <th scope="row"><GradeMark grade={grade} /> {GRADE_NAMES[grade]}</th>
-              {(["me", "opp"] as const).map((side) => <td key={side}>{of(side).filter((t) => t.grade === grade).length}</td>)}
+              {(["me", "opp"] as const).map((side) => <td key={side}>{of(side).filter((t) => gradeOf(t.loss) === grade).length}</td>)}
             </tr>
           ))}
         </tbody>
       </table>
       {kinds.length > 0 && (
         <table>
-          <thead><tr><th scope="col">Points given away</th>{heads}</tr></thead>
+          <thead><tr><th scope="col">Given away by</th>{heads}</tr></thead>
           <tbody>
-            {kinds.map((k) => <tr key={k.kind}><th scope="row">{k.kind}</th><td>{k.me}</td><td>{k.opp}</td></tr>)}
-            <tr className="total"><th scope="row">Total</th><td>{total("me")}</td><td>{total("opp")}</td></tr>
+            {kinds.map((k) => <tr key={k.kind}><th scope="row">{k.kind}</th><td>{k.me}%</td><td>{k.opp}%</td></tr>)}
+            <tr className="total"><th scope="row">Total</th><td>{total("me")}%</td><td>{total("opp")}%</td></tr>
           </tbody>
         </table>
       )}
@@ -213,7 +211,7 @@ function Summary({
             {costly.map((t) => (
               <li key={t.turn}>
                 <button type="button" onClick={() => onChoose(t.turn + 1)}>
-                  <GradeMark grade={t.grade} /> <b>{whole(t.loss)}</b>
+                  <GradeMark grade={gradeOf(t.loss)} /> <b>{percent(t.loss)}</b>
                   <span>You {describeTurn(turns[t.turn].filter((e) => e.kind !== "draw"))}</span>
                 </button>
               </li>
@@ -225,7 +223,7 @@ function Summary({
   );
 }
 
-const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
+const signed = (n: number) => (n > 0 ? `+${n}%` : n < 0 ? `−${-n}%` : "0%");
 
 /** Who the cards favored. Everything counts from my side: their bad draws are my good luck. */
 function Luck({

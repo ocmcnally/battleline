@@ -76,7 +76,9 @@ def study(seed: int):
             again = truth = None
             if rng.random() < 0.25:
                 again = analyst().judge(s, action, seed + 10_000).grade
-            if verdict.grade != BEST and (verdict.grade != "fine" or rng.random() < 0.3):
+            if verdict.grade != BEST and (
+                verdict.grade not in ("good", "fine") or rng.random() < 0.5
+            ):
                 luck = rng.random((PLAYOUTS, N_CARDS))
                 a, b = (to_the_end._results(s, x, luck) for x in (verdict.best, action))
                 truth = float((a - b).mean())

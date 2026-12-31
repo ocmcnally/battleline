@@ -154,15 +154,12 @@ export interface Replay {
   events: GameEvent[];
 }
 
-export type Grade = "best" | "fine" | "loose" | "mistake" | "blunder";
-
 /** How good one decision was, going by what its player could see. */
 export interface Verdict {
   turn: number;
   event: number;
   by: Side;
-  grade: Grade;
-  /** Chance of winning given away, 0 to 1. */
+  /** Chance of winning given away, 0 to 1. Exactly 0 when nothing clearly stronger was found. */
   loss: number;
   /** What would have been stronger. */
   better: Omit<GameEvent, "by">[];

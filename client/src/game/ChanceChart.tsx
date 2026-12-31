@@ -1,5 +1,5 @@
 import type { Review, Side } from "../protocol";
-import { GradeMark, isFlaw } from "./grades";
+import { GradeMark, gradeOf, isFlaw } from "./grades";
 import { byTurn } from "./ReviewPanel";
 
 const percent = (chance: number) => `${Math.round(chance * 100)}%`;
@@ -21,7 +21,7 @@ export function ChanceChart({
   const points = (review?.chances ?? []).flatMap((c, i) => (c === null ? [] : [[(i / last) * 100, (1 - c) * 100]]));
   const line = points.map(([x, y]) => `${x} ${y}`).join("L");
   const now = review?.chances[at] ?? null;
-  const weak = [...byTurn(review?.moves ?? []).values()].filter((t) => isFlaw(t.grade));
+  const weak = [...byTurn(review?.moves ?? []).values()].filter((t) => isFlaw(t.loss));
   return (
     <div className="chance">
       <p className="odds" title="Chance of winning, with both hands known">
@@ -42,9 +42,9 @@ export function ChanceChart({
             </>
           )}
         </svg>
-        {weak.map(({ turn, by, grade }) => (
+        {weak.map(({ turn, by, loss }) => (
           <span key={turn} className={`spot ${by}`} style={{ left: `${((turn + 1) / last) * 100}%` }}>
-            <GradeMark grade={grade} />
+            <GradeMark grade={gradeOf(loss)} />
           </span>
         ))}
         <input

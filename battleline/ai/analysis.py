@@ -25,11 +25,16 @@ from .rollout import pack, play_one, workspace
 from .search import DEPTH, UNDECIDED, ValueNet, determinize, outcome
 
 # The least a move must give away, in chance of winning, to earn each grade.
-GRADES = ((0.20, "blunder"), (0.10, "mistake"), (0.05, "loose"), (0.02, "fine"))
+GRADES = ((0.20, "blunder"), (0.10, "mistake"), (0.05, "loose"), (0.02, "fine"), (0.005, "good"))
 BEST = "best"
 
 CANDIDATES = 8  # alternatives considered, the network's favourites
-SCREEN, COMPARE, OPEN_HANDS = (24, 96, 48) if DEPTH else (12, 24, 12)  # imagined deals
+FINALISTS = 3  # those that get a closer look before one is called the best
+# Imagined deals: for each candidate, for each finalist, and for a position with open hands.
+SCREEN, CLOSER, OPEN_HANDS = (32, 96, 48) if DEPTH else (12, 12, 12)
+# The best and the move played are compared this many deals at a time, until the standard error is
+# small enough to tell half a percent from nothing, or time is up.
+COMPARE, AT_MOST, PRECISE = (100, 800, 0.004) if DEPTH else (24, 96, 0.004)
 FIRST_PLAYER = 0.475  # what the critic gives whoever begins, on average over 20,000 deals
 TAU = 0.03  # how far the network's own preference counts when picking the best alternative
 
@@ -105,7 +110,7 @@ def _draw_each(root, action, cards, state, g, flags, result, mover):
 @dataclass(frozen=True)
 class Verdict:
     grade: str
-    loss: float  # chance of winning given away, 0 to 1
+    loss: float  # chance of winning given away, 0 to 1; 0 for the best grade
     better: list[dict]  # what would have been stronger, as described actions; empty if nothing
     best: int  # that action's number; -1 if claiming was all there was to do
 
@@ -185,21 +190,26 @@ class Analyst:
                 return None
             logits = self.policy.logits(o.globals, o.flags, o.act, o.act_flag, o.act_card)
             top = np.argsort(-logits, kind="stable")[:CANDIDATES]
-            luck = rng.random((SCREEN, N_CARDS))
-            chances = np.array([self._results(claimed, a, luck).mean() for a in o.ids[top]])
-            best = int(o.ids[top[np.argmax(2 * chances + TAU * logits[top])]])
+            for deals, keep in (SCREEN, FINALISTS), (CLOSER, 1):
+                luck = rng.random((deals, N_CARDS))
+                chances = np.array([self._results(claimed, a, luck).mean() for a in o.ids[top]])
+                top = top[np.argsort(-(2 * chances + TAU * logits[top]), kind="stable")[:keep]]
+            best = int(o.ids[top[0]])
             if best == action and not claims:
                 return Verdict(BEST, 0.0, [], action)
 
         # Compare on new deals: the ones used for choosing flatter whatever was chosen.
-        luck = rng.random((COMPARE, N_CARDS))
-        gap = self._results(claimed if best >= 0 else state, best, luck)
-        gap -= self._results(state, action, luck)
-        loss = max(0.0, float(gap.mean()))
-        sure = gap.mean() - gap.std() / len(gap) ** 0.5  # leave the benefit of the doubt
-        grade = next((name for least, name in GRADES if sure >= least), BEST)
-        better = [] if grade == BEST else claims + self._line(claimed, best)
-        return Verdict(grade, loss, better, best)
+        gaps, error = np.empty(0), 1.0
+        while len(gaps) < AT_MOST and error > PRECISE:
+            luck = rng.random((COMPARE, N_CARDS))
+            gap = self._results(claimed if best >= 0 else state, best, luck)
+            gaps = np.append(gaps, gap - self._results(state, action, luck))
+            error = gaps.std() / len(gaps) ** 0.5
+        loss = float(gaps.mean())
+        if loss < max(error, GRADES[-1][0]):  # too little to be sure of
+            return Verdict(BEST, 0.0, [], best)
+        grade = next(name for least, name in GRADES if loss >= least)
+        return Verdict(grade, loss, claims + self._line(claimed, best), best)
 
     def _line(self, state, action) -> list[dict]:
         """``action`` described, together with where a lifted card would go."""

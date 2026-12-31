@@ -62,7 +62,6 @@ class Review:
                 "turn": turn,
                 "event": event,
                 "by": "me" if player == me else "opp",
-                "grade": verdict.grade,
                 "loss": round(verdict.loss, 3),
                 "better": verdict.better,
             }
