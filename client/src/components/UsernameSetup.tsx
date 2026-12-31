@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { User } from "../types";
-import { updateUsername } from "../lib/supabase";
+import { updateUsername } from "../lib/oldSupabase";
 
 interface Props {
   user:       User;

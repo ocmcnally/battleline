@@ -1,131 +1,90 @@
-import { createClient, type Session } from "@supabase/supabase-js";
-import type { RatingCategory, CategoryRating } from "../types";
+import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import type { Category, Rating } from "../protocol";
 
-const url = import.meta.env.VITE_SUPABASE_URL as string;
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
-export const supabase = createClient(url, key);
+/** Null when accounts are not configured; the app then offers guest play only. */
+export const supabase: SupabaseClient | null = url && key ? createClient(url, key) : null;
 
-const RATING_COLS =
-  "bullet_rating, bullet_games_played," +
-  "blitz_rating,  blitz_games_played," +
-  "rapid_rating,  rapid_games_played";
+export const CATEGORIES: Category[] = ["bullet", "blitz", "rapid"];
+const PROVISIONAL_GAMES = 10;
 
-const PROFILE_COLS = `id, display_name, username_customized, ${RATING_COLS}`;
-
-const PROVISIONAL_THRESHOLD = 10;
+const COLUMNS =
+  "id, display_name, username_customized," +
+  CATEGORIES.map((c) => `${c}_rating, ${c}_games_played`).join(",");
 
 export interface Profile {
-  id:                  string;
-  display_name:        string;
-  username_customized: boolean;
-  bullet_rating:       number | null;
-  bullet_games_played: number | null;
-  blitz_rating:        number | null;
-  blitz_games_played:  number | null;
-  rapid_rating:        number | null;
-  rapid_games_played:  number | null;
+  id: string;
+  name: string;
+  nameChosen: boolean;
+  ratings: Record<Category, (Rating & { games: number }) | null>;
 }
 
-export function profileRatings(p: Profile): Record<RatingCategory, CategoryRating | null> {
-  const cat = (r: number | null, g: number | null): CategoryRating | null =>
-    r == null ? null : { rating: Math.round(r), provisional: (g ?? 0) < PROVISIONAL_THRESHOLD };
+type Row = Record<string, unknown>;
+
+function toRating(row: Row, c: Category) {
+  const games = (row[`${c}_games_played`] as number | null) ?? 0;
+  const rating = row[`${c}_rating`] as number | null;
+  if (rating == null || games === 0) return null;
+  return { rating: Math.round(rating), provisional: games < PROVISIONAL_GAMES, games };
+}
+
+function toProfile(row: Row): Profile {
   return {
-    bullet: cat(p.bullet_rating, p.bullet_games_played),
-    blitz:  cat(p.blitz_rating,  p.blitz_games_played),
-    rapid:  cat(p.rapid_rating,  p.rapid_games_played),
+    id: row.id as string,
+    name: row.display_name as string,
+    nameChosen: Boolean(row.username_customized),
+    ratings: {
+      bullet: toRating(row, "bullet"),
+      blitz: toRating(row, "blitz"),
+      rapid: toRating(row, "rapid"),
+    },
   };
 }
 
-// Fetches the profile, creating it from OAuth metadata if it doesn't exist yet.
-export async function getOrCreateProfile(session: Session): Promise<Profile | null> {
-  const { data: existing, error: fetchErr } = await supabase
+/** Load the signed-in player's profile, creating it on first sign-in. */
+export async function loadProfile(session: Session): Promise<Profile | null> {
+  if (!supabase) return null;
+  const read = () =>
+    supabase!.from("profiles").select(COLUMNS).eq("id", session.user.id).maybeSingle();
+  const { data, error } = await read();
+  if (data) return toProfile(data as unknown as Row);
+  if (error) throw new Error(error.message);
+  const meta = session.user.user_metadata;
+  const name = meta?.full_name ?? meta?.name ?? "Player";
+  await supabase
     .from("profiles")
-    .select(PROFILE_COLS)
-    .eq("id", session.user.id)
-    .single();
-
-  if (existing) return existing;
-
-  if (fetchErr && fetchErr.code !== "PGRST116") {
-    console.error("[profile] fetch error:", fetchErr);
-    return null;
-  }
-
-  const displayName =
-    (session.user.user_metadata?.full_name as string | undefined) ??
-    (session.user.user_metadata?.name    as string | undefined) ??
-    session.user.email?.split("@")[0] ??
-    "Player";
-
-  const { data: created, error: insertErr } = await supabase
-    .from("profiles")
-    .insert({ id: session.user.id, display_name: displayName, username_customized: false })
-    .select(PROFILE_COLS)
-    .single();
-
-  if (insertErr) {
-    console.error("[profile] insert error:", insertErr);
-    const { data: retry } = await supabase
-      .from("profiles")
-      .select(PROFILE_COLS)
-      .eq("id", session.user.id)
-      .single();
-    return retry ?? null;
-  }
-
-  return created;
+    .insert({ id: session.user.id, display_name: name, username_customized: false });
+  const again = await read();
+  return again.data ? toProfile(again.data as unknown as Row) : null;
 }
 
-export async function fetchProfile(userId: string): Promise<Profile | null> {
+export async function saveName(id: string, name: string): Promise<void> {
+  const { error } = await supabase!
+    .from("profiles")
+    .update({ display_name: name, username_customized: true })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+}
+
+export interface Ranked extends Rating {
+  name: string;
+  games: number;
+}
+
+export async function loadLeaderboard(c: Category): Promise<Ranked[]> {
+  if (!supabase) return [];
   const { data, error } = await supabase
     .from("profiles")
-    .select(PROFILE_COLS)
-    .eq("id", userId)
-    .single();
-  if (error) { console.error("[profile] fetch error:", error); return null; }
-  return data;
-}
-
-export interface LeaderboardEntry {
-  display_name: string;
-  rating:       number;
-  games_played: number;
-  provisional:  boolean;
-}
-
-export async function fetchLeaderboard(category: RatingCategory): Promise<LeaderboardEntry[]> {
-  const rCol = `${category}_rating` as keyof Profile;
-  const gCol = `${category}_games_played` as keyof Profile;
-  const { data, error } = await supabase
-    .from("profiles")
-    .select(`display_name, ${rCol}, ${gCol}`)
-    .gt(gCol, 0)
-    .order(rCol, { ascending: false })
+    .select(`display_name, ${c}_rating, ${c}_games_played`)
+    .gt(`${c}_games_played`, 0)
+    .order(`${c}_rating`, { ascending: false })
     .limit(100);
-
-  if (error || !data) return [];
-
-  const entries: LeaderboardEntry[] = (data as Record<string, unknown>[]).map(row => {
-    const gp = (row[gCol] as number) ?? 0;
-    return {
-      display_name: row.display_name as string,
-      rating:       Math.round(row[rCol] as number),
-      games_played: gp,
-      provisional:  gp < PROVISIONAL_THRESHOLD,
-    };
-  });
-
-  // Non-provisional first (by rating desc), provisional below (by rating desc)
-  const established = entries.filter(e => !e.provisional);
-  const provisional = entries.filter(e =>  e.provisional);
-  return [...established, ...provisional];
-}
-
-export async function updateUsername(userId: string, displayName: string): Promise<string | null> {
-  const { error } = await supabase
-    .from("profiles")
-    .update({ display_name: displayName, username_customized: true })
-    .eq("id", userId);
-  return error ? error.message : null;
+  if (error) throw new Error(error.message);
+  const rows = (data as unknown as Row[]).map((row) => ({
+    name: row.display_name as string,
+    ...toRating(row, c)!,
+  }));
+  return [...rows.filter((r) => !r.provisional), ...rows.filter((r) => r.provisional)];
 }
