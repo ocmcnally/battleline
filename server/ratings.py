@@ -1,132 +1,130 @@
-"""Supabase rating read/write via REST API — per time-control category."""
-import os
+"""Glicko-2 ratings, stored on the Supabase ``profiles`` table, one set per time control."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
 import httpx
 
-PROVISIONAL_THRESHOLD = 10
+from . import config
+from .glicko2 import update
 
-# Columns in the profiles table for each category
-_COLS = {
-    "bullet": ("bullet_rating", "bullet_rd", "bullet_volatility", "bullet_games_played"),
-    "blitz":  ("blitz_rating",  "blitz_rd",  "blitz_volatility",  "blitz_games_played"),
-    "rapid":  ("rapid_rating",  "rapid_rd",  "rapid_volatility",  "rapid_games_played"),
-}
+log = logging.getLogger(__name__)
 
-
-def _url() -> str:
-    return os.getenv("SUPABASE_URL", "")
-
-def _svc_key() -> str:
-    return os.getenv("SUPABASE_SERVICE_KEY", "")
-
-def _headers() -> dict:
-    key = _svc_key()
-    return {
-        "apikey":        key,
-        "Authorization": f"Bearer {key}",
-        "Content-Type":  "application/json",
-        "Prefer":        "return=representation",
-    }
+CATEGORIES = ("bullet", "blitz", "rapid")
+PROVISIONAL_GAMES = 10
+RETRY_DELAYS = (0.5, 2.0)  # seconds; after these a failed request counts as failed
+DEFAULTS = {"rating": 1500, "rd": 350, "volatility": 0.06, "games_played": 0}
 
 
-async def _fetch(user_id: str, category: str, client: httpx.AsyncClient) -> dict | None:
-    r_col, rd_col, sig_col, gp_col = _COLS[category]
-    url = (f"{_url()}/rest/v1/profiles"
-           f"?id=eq.{user_id}"
-           f"&select=id,{r_col},{rd_col},{sig_col},{gp_col}")
-    r = await client.get(url, headers=_headers())
-    print(f"[ratings] fetch {user_id[:8]}… → {r.status_code} {r.text[:300]}")
-    if r.status_code != 200:
+def category_for(time_ms: int | None) -> str | None:
+    if time_ms is None:
         return None
-    rows = r.json()
+    if time_ms < 5 * 60_000:
+        return "bullet"
+    return "blitz" if time_ms < 10 * 60_000 else "rapid"
+
+
+def _client() -> httpx.AsyncClient:
+    key = config.SUPABASE_SERVICE_KEY
+    return httpx.AsyncClient(
+        base_url=f"{config.SUPABASE_URL}/rest/v1",
+        headers={"apikey": key, "Authorization": f"Bearer {key}"},
+        timeout=8,
+    )
+
+
+async def _read(client: httpx.AsyncClient, user_id: str, category: str) -> dict:
+    columns = {name: f"{category}_{name}" for name in DEFAULTS}
+    reply = await client.get(
+        "/profiles", params={"id": f"eq.{user_id}", "select": ",".join(columns.values())}
+    )
+    reply.raise_for_status()
+    rows = reply.json()
     if not rows:
-        return None
-    row = rows[0]
-    # Apply defaults for rows created before the migration
+        raise LookupError("profile not found")
     return {
-        "rating":      row.get(r_col)   or 1500,
-        "rd":          row.get(rd_col)  or 350,
-        "volatility":  row.get(sig_col) or 0.06,
-        "games_played": row.get(gp_col) or 0,
+        name: default if rows[0].get(columns[name]) is None else rows[0][columns[name]]
+        for name, default in DEFAULTS.items()
     }
 
 
-async def settle_game(winner_id: str, loser_id: str, category: str | None) -> dict | None:
-    """
-    Compute and persist Glicko-2 updates for the given category.
-    Returns {token: {before, after, provisional_before, provisional_after}} or None on failure.
-    """
-    if not category or category not in _COLS:
-        print(f"[ratings] skipping — no valid category ({category!r})")
-        return None
-    if not _url() or not _svc_key():
-        print("[ratings] SUPABASE_URL or SUPABASE_SERVICE_KEY not set — skipping")
-        return None
+async def _write(client: httpx.AsyncClient, user_id: str, category: str, row: dict) -> None:
+    body = {f"{category}_{name}": value for name, value in row.items()}
+    reply = await client.patch("/profiles", params={"id": f"eq.{user_id}"}, json=body)
+    reply.raise_for_status()
 
-    print(f"[ratings] settling {category} — {winner_id[:8]} beat {loser_id[:8]}")
 
-    from .glicko2 import update
+async def _retry(request, *args):
+    for delay in RETRY_DELAYS:
+        try:
+            return await request(*args)
+        except httpx.HTTPError as error:
+            log.warning("ratings request failed, trying again: %s", error)
+            await asyncio.sleep(delay)
+    return await request(*args)
 
-    r_col, rd_col, sig_col, gp_col = _COLS[category]
 
+async def _write_all(client: httpx.AsyncClient, ids: list[str], category: str, old, new) -> None:
+    """Write every row, or put back the old ones. The rows are absolute, so repeating is safe."""
     try:
-        async with httpx.AsyncClient() as client:
-            w = await _fetch(winner_id, category, client)
-            l = await _fetch(loser_id,  category, client)
-            if not w or not l:
-                print(f"[ratings] could not fetch profiles w={w} l={l}")
-                return None
+        for user_id, row in zip(ids, new, strict=True):
+            await _retry(_write, client, user_id, category, row)
+    except httpx.HTTPError:
+        for user_id, row in zip(ids, old, strict=True):
+            try:
+                await _retry(_write, client, user_id, category, row)
+            except httpx.HTTPError as error:
+                log.error("could not restore %s ratings of %s: %s", category, user_id, error)
+        raise
 
-            wr, wrd, wsig = update(w["rating"], w["rd"], w["volatility"], l["rating"], l["rd"], 1.0)
-            lr, lrd, lsig = update(l["rating"], l["rd"], l["volatility"], w["rating"], w["rd"], 0.0)
 
-            base = f"{_url()}/rest/v1/profiles"
-            rw = await client.patch(
-                base + f"?id=eq.{winner_id}",
-                json={r_col: round(wr, 1), rd_col: round(wrd, 1), sig_col: wsig,
-                      gp_col: w["games_played"] + 1},
-                headers=_headers(),
-            )
-            rl = await client.patch(
-                base + f"?id=eq.{loser_id}",
-                json={r_col: round(lr, 1), rd_col: round(lrd, 1), sig_col: lsig,
-                      gp_col: l["games_played"] + 1},
-                headers=_headers(),
-            )
-            print(f"[ratings] patch winner→{rw.status_code} loser→{rl.status_code}")
-            if rw.status_code not in (200, 204) or rl.status_code not in (200, 204):
-                print(f"[ratings] patch failed: {rw.text[:300]} / {rl.text[:300]}")
-                return None
-    except Exception as e:
-        print(f"[ratings] error: {e}")
-        return None
-
+def _shown(row: dict) -> dict:
     return {
-        winner_id: {
-            "before":             round(w["rating"]),
-            "after":              round(wr),
-            "provisional_before": w["games_played"] < PROVISIONAL_THRESHOLD,
-            "provisional_after":  (w["games_played"] + 1) < PROVISIONAL_THRESHOLD,
-        },
-        loser_id: {
-            "before":             round(l["rating"]),
-            "after":              round(lr),
-            "provisional_before": l["games_played"] < PROVISIONAL_THRESHOLD,
-            "provisional_after":  (l["games_played"] + 1) < PROVISIONAL_THRESHOLD,
-        },
+        "rating": round(row["rating"]),
+        "provisional": row["games_played"] < PROVISIONAL_GAMES,
     }
 
 
-async def get_display_rating(user_id: str, category: str | None) -> dict | None:
-    """Returns {"rating": int, "provisional": bool} or None if unavailable."""
-    if not category or category not in _COLS:
+async def lookup(user_id: str, category: str | None) -> dict | None:
+    if not category or not config.ACCOUNTS_ENABLED:
         return None
-    if not _url() or not _svc_key():
+    try:
+        async with _client() as client:
+            return _shown(await _read(client, user_id, category))
+    except (httpx.HTTPError, LookupError) as error:
+        log.warning("rating lookup failed: %s", error)
         return None
-    async with httpx.AsyncClient() as client:
-        row = await _fetch(user_id, category, client)
-    if not row:
+
+
+_settling = asyncio.Lock()  # each update reads, computes and writes; two must not interleave
+
+
+async def settle(ids: list[str], winner: int | None, category: str) -> list[dict] | None:
+    """Update both players after a rated game. Returns before/after per seat, or None on failure."""
+    if not config.ACCOUNTS_ENABLED:
         return None
-    return {
-        "rating":      round(row["rating"]),
-        "provisional": row["games_played"] < PROVISIONAL_THRESHOLD,
-    }
+    try:
+        async with _settling, _client() as client:
+            old = [await _retry(_read, client, user_id, category) for user_id in ids]
+            new = []
+            for seat, me in enumerate(old):
+                them = old[1 - seat]
+                score = 0.5 if winner is None else float(winner == seat)
+                rating, rd, volatility = update(
+                    me["rating"], me["rd"], me["volatility"], them["rating"], them["rd"], score
+                )
+                new.append(
+                    {
+                        "rating": round(rating, 1),
+                        "rd": round(rd, 1),
+                        "volatility": volatility,
+                        "games_played": me["games_played"] + 1,
+                    }
+                )
+            await _write_all(client, ids, category, old, new)
+    except (httpx.HTTPError, LookupError) as error:
+        log.error("could not settle ratings: %s", error)
+        return None
+    return [{"before": _shown(a), "after": _shown(b)} for a, b in zip(old, new, strict=True)]

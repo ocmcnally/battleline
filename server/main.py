@@ -42,7 +42,7 @@ from pydantic import BaseModel
 from .game_manager import GameManager, is_ai_token, ai_token_for
 from .ws_manager import ConnectionManager
 from .serializer import game_view
-from .ratings import settle_game, get_display_rating
+from .old_ratings import settle_game, get_display_rating
 from . import bot
 
 app = FastAPI(title="Battle Line")

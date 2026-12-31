@@ -1,0 +1,131 @@
+/** What the server sends. The client holds no rules: it offers exactly the actions in `legal`. */
+
+export type Side = "me" | "opp";
+export type Deck = "troops" | "tactics";
+/** `red-7` for Troops, or a Tactics name such as `companion_cavalry`. */
+export type CardId = string;
+
+export type Phase =
+  | "play" | "redeploy_to" | "traitor_to" | "scout_draw" | "scout_return" | "draw" | "over";
+
+export interface Action {
+  id: number;
+  kind:
+    | "play" | "scout" | "redeploy" | "deserter" | "traitor" | "place" | "discard"
+    | "draw" | "return" | "claim" | "pass" | "end";
+  card?: CardId;
+  target?: CardId;
+  flag?: number;
+  deck?: Deck;
+}
+
+export interface Formation {
+  cards: CardId[];
+  formation: { name: string; total: number } | null;
+}
+
+export interface Flag {
+  needs: number;
+  claimed: Side | null;
+  fog: Side | null;
+  mud: Side | null;
+  mine: Formation;
+  theirs: Formation;
+}
+
+export interface View {
+  phase: Phase;
+  turn: Side | null;
+  winner: Side | null;
+  drawn_game: boolean;
+  ply: number;
+  advanced: boolean;
+  flags: Flag[];
+  hand: CardId[];
+  opp_hand: { troops: number; tactics: number };
+  /** Present only once the game is over. */
+  opp_cards?: CardId[];
+  decks: Record<Deck, number>;
+  known_top: Record<Deck, CardId[]>;
+  discards: { mine: CardId[]; theirs: CardId[] };
+  tactics_played: Record<Side, number>;
+  held: CardId | null;
+  scout_left: number;
+  legal: Action[];
+}
+
+export interface GameEvent {
+  by: Side;
+  kind: Action["kind"] | "resign" | "timeout";
+  card?: CardId;
+  target?: CardId;
+  flag?: number;
+  from?: number;
+  deck?: Deck;
+}
+
+export type Category = "bullet" | "blitz" | "rapid";
+
+export interface Terms {
+  time_ms: number | null;
+  increment_ms: number;
+  rated: boolean;
+  advanced: boolean;
+  category: Category | null;
+}
+
+export interface Rating {
+  rating: number;
+  provisional: boolean;
+}
+
+interface RoomBase {
+  room: string;
+  terms: Terms;
+  names: { me: string; opp: string | null };
+  bot: boolean;
+  opp_present: boolean;
+}
+
+export interface WaitingRoom extends RoomBase {
+  status: "waiting";
+}
+
+export interface ActiveRoom extends RoomBase {
+  status: "playing" | "over";
+  /** Number of actions so far; sent back with each action so stale clicks are refused. */
+  at: number;
+  game_number: number;
+  view: View;
+  events: GameEvent[];
+  points: Record<Side, number>;
+  rematch: Record<Side, boolean>;
+  ratings: Record<Side, { before: Rating; after: Rating }> | null;
+  clock: Record<Side, number> | null;
+}
+
+export type RoomState = WaitingRoom | ActiveRoom;
+
+export type ServerMessage =
+  | ({ type: "state" } & RoomState)
+  | { type: "error"; message: string }
+  | { type: "gone"; message: string }
+  | { type: "pong" };
+
+export interface OpenTable extends Terms {
+  room: string;
+  creator: string;
+  rating: Rating | null;
+}
+
+/** The table before each turn so far, as this player saw it. */
+export interface Past {
+  game_number: number;
+  frames: View[];
+}
+
+export interface Replay {
+  names: { me: string; opp: string };
+  frames: View[];
+  events: GameEvent[];
+}
