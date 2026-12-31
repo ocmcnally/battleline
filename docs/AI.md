@@ -87,7 +87,7 @@ The difference in winning chance sets the grade: from half a point "good", from 
 "best". It is the "only move" if every other action tried gave away 10 points or more. It is a "missed win"
 if at least 10 points went and a chance of 75% or more with them. The other actions
 are listed with their chances too; those that dropped out early are rougher. There are no grades for brilliance, since the analysis cannot find moves that General's network
-would not consider.
+would not consider, apart from certain wins (see below).
 
 ### Reasons
 
@@ -139,7 +139,10 @@ What the numbers mean:
 - If a move wins against every hand, it is a certain win, and any move without one is graded against that.
   All legal moves are tried for this, not only the network's favorites.
 
-FREQUENCY
+In 25 games (11 against people, 14 of Veteran against itself) some move could win next turn against at
+least some hands in 20, and against every hand in 10, leaving out turns where a win was there at once. In
+15 games graded in full, 26 of 246 decisions near the end had a certain win, now or next turn, and 7 of
+those were missed. It takes about a second of processor time per game.
 
 `python -m training.check_analysis` measures whether this can be trusted. With the first weights:
 

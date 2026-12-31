@@ -149,7 +149,8 @@ def test_a_certain_win_is_found_among_moves_nobody_considered():
 
 def test_an_opponent_about_to_win_caps_the_chance():
     s = table({}, {1: "red-8 red-9 red-10", 2: "blue-8 blue-9 blue-10", 3: "green-9 green-10"},
-              "orange-1 orange-2", "green-8 yellow-1", claimed={1: 1, 2: 1}, last=1, deck=60)  # fmt: skip
+              "orange-1 orange-2", "green-8 yellow-1",
+              claimed={1: 1, 2: 1}, last=1, deck=60)  # fmt: skip
     found = count(analyst()._line(s, play("orange-1", 9))[1], 0)
     hidden = 2 + int(s.deck_n[0])
     assert found.hands == hidden * (hidden - 1) // 2
