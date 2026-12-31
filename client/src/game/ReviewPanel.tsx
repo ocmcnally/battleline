@@ -19,7 +19,8 @@ interface TurnVerdict {
   grade: Grade;
 }
 
-const whole = (loss: number) => Math.round(loss * 100);
+const whole = (chance: number) => Math.round(chance * 100);
+const tenths = (chance: number) => Math.round(chance * 1000) / 1000;
 
 export function byTurn(moves: Verdict[]): Map<number, TurnVerdict> {
   const turns = new Map<number, TurnVerdict>();
@@ -163,7 +164,7 @@ function Summary({
   const kinds = KINDS.map((kind) => {
     const sum = (side: Side) =>
       moves.filter((v) => v.by === side && kindOf(v, events[v.event]) === kind).reduce((n, v) => n + v.loss, 0);
-    return { kind, me: whole(sum("me")), opp: whole(sum("opp")) };
+    return { kind, me: tenths(sum("me")), opp: tenths(sum("opp")) };
   }).filter((k) => k.me || k.opp);
   const total = (side: Side) => kinds.reduce((n, k) => n + k[side], 0); // of the rounded rows, so that they add up
   const costly = of("me").filter((t) => isFlaw(t.loss)).sort((a, b) => b.loss - a.loss).slice(0, 3);
@@ -204,8 +205,8 @@ function Summary({
         <table>
           <thead><tr><th scope="col">Given away by</th>{heads}</tr></thead>
           <tbody>
-            {kinds.map((k) => <tr key={k.kind}><th scope="row">{k.kind}</th><td>{k.me}%</td><td>{k.opp}%</td></tr>)}
-            <tr className="total"><th scope="row">Total</th><td>{total("me")}%</td><td>{total("opp")}%</td></tr>
+            {kinds.map((k) => <tr key={k.kind}><th scope="row">{k.kind}</th><td>{percent(k.me)}</td><td>{percent(k.opp)}</td></tr>)}
+            <tr className="total"><th scope="row">Total</th><td>{percent(total("me"))}</td><td>{percent(total("opp"))}</td></tr>
           </tbody>
         </table>
       )}

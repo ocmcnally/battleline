@@ -2,6 +2,7 @@ import type { Review, Side } from "../protocol";
 import { GradeMark, isFlaw } from "./grades";
 import { byTurn } from "./ReviewPanel";
 
+/** Whole: the chart is only good to a few percent. The moves are compared more closely. */
 const percent = (chance: number) => `${Math.round(chance * 100)}%`;
 
 /**
