@@ -150,9 +150,11 @@ class Analyst:
 
     def __init__(self, policy: PolicyNet, value: ValueNet, *, depth: int = DEPTH):
         self.policy, self.value, self.net, self.depth = policy, value, pack(policy.w), depth
+        self.pause = lambda: None  # called before every batch of imagined games, and may wait
 
     def _results(self, state, action, luck, *, face_up=False):
         """Chance of winning for the player to move, in each imagined deal."""
+        self.pause()
         n, me = len(luck), state.turn
         g = np.zeros((2, n, ft.N_GLOBAL), np.float32)
         flags = np.zeros((2, n, e.N_FLAGS, ft.N_FLAG), np.float32)

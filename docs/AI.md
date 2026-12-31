@@ -75,13 +75,18 @@ Since then, General against its previous version, both with the trusting setting
 | Four more by a quick look, up to 128 deals, preference limited | 400 | 54.2% ± 2.1 |
 
 Both sides took certain wins in the second match. A decision takes about 0.4 seconds on average on a busy
-Apple laptop, and thinking stops after 2 seconds; without numba, 64 ms on average.
+Apple laptop, and without numba 64 ms. A slow or busy machine makes it slower, not weaker: thinking stops
+only after 20 seconds. The limit was 2 seconds until a laptop with other heavy work on it was found to
+get through a third of the usual playouts in that time. Nothing else about the play changed, so General
+kept its measured rating.
 
 ## Judging positions and moves
 
 After a game, the review page shows who was winning at each turn and grades every decision
-(`battleline/ai/analysis.py`, run in the background by `server/review.py`). It uses the same parts as
-the search above, for three separate questions:
+(`battleline/ai/analysis.py`, run in the background by `server/review.py`). That takes a minute or more of
+processor time, so the server does it while the game is played, standing still whenever a bot is thinking,
+and shows nothing until the game is over. It uses the same parts as the search above, for three separate
+questions:
 
 - **Who is winning?** Both hands are taken as they are and only the order of the decks is imagined.
   48 deals are played on for 12 decisions, then judged by the critic. The player to move begins with

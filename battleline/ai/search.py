@@ -20,7 +20,9 @@ from .net import PolicyNet, _relu
 from .rollout import dot, pack, play_one, workspace
 
 UNDECIDED = 2.0
-SECONDS = 2.0  # the longest a search may think, give or take one imagined world
+# The longest a search may think, give or take one imagined world. Only a safety net: a slow or busy
+# machine should make the bot slower, not weaker. A decision takes 3 seconds at most on a quiet one.
+SECONDS = 20.0
 
 # Playing on makes search much stronger but needs compiled code. Without numba the value network
 # judges the position straight after the action. That is a rougher answer, so it gets less say

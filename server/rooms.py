@@ -21,7 +21,7 @@ from battleline.ai.bot import LEVELS, Bot
 from . import computer, ratings
 from .auth import User
 from .bots import identity
-from .review import Review
+from .review import Review, bot_thinking
 from .storage import Unavailable
 
 log = logging.getLogger(__name__)
@@ -220,6 +220,10 @@ class Room:
 
     def _after_action(self) -> None:
         self._arm_clock()
+        if self._review:
+            self._review.follow()
+        else:
+            self._review = Review(self.game)
         if self.game.over:
             self._finish()
         elif self.seats[self.game.turn].bot:
@@ -228,7 +232,6 @@ class Room:
     def _finish(self) -> None:
         self.games_played += 1
         self.touched = time.monotonic()
-        self._review = Review(self.game)  # a head start, for whoever looks at it
         winner = self.game.winner
         for i, seat in enumerate(self.seats):
             seat.points += WIN_POINTS if i == winner else self.game.flags_won(i)
@@ -284,7 +287,8 @@ class Room:
         if self.game is not game or game.over:
             return
         seat = game.turn
-        action = await asyncio.to_thread(self.seats[seat].bot.choose, game)
+        with bot_thinking():
+            action = await asyncio.to_thread(self.seats[seat].bot.choose, game)
         if self.game is game and not game.over:
             await self.act(seat, action, len(game.actions))
 

@@ -19,3 +19,7 @@ ALLOWED_ORIGINS = [o for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o]
 DATA_FILE = Path(
     os.getenv("DATA_FILE") or Path(__file__).parent.parent / "data" / "battleline.sqlite3"
 )
+
+# How many processors there are to use. A host that rents out part of a machine has to say so,
+# because Python counts the whole machine. Render sets the second of these itself.
+PROCESSORS = float(os.getenv("PROCESSORS") or os.getenv("RENDER_CPU_COUNT") or os.cpu_count() or 2)
