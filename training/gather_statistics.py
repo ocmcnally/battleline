@@ -1,0 +1,663 @@
+"""Statistics about play, from games of General against itself: what the Statistics page shows.
+
+    caffeinate -i python -m training.gather_statistics --games 800
+
+Run it again after the network changes. It works in three steps:
+
+1. Play. This takes nearly all the time, so games are kept in ``runs/statistics/`` and a second run
+   with the same bot only adds what is missing. Interrupting it loses nothing.
+2. Measure every game with the critic, which sees both hands. For "how good is this card?" it judges
+   the same position once for every card that could have come. That is fair to cards that tend to be
+   played by whoever is losing anyway, which counting wins is not. The critic is a few points off
+   about some cards, so a few positions a game are also played out to the end, once for every card,
+   and what that shows on average is added to its estimate: see ``Sums.corrected``.
+3. Add up, with a standard error for every number, and write ``client/src/statistics.json``.
+
+A standard error treats each game as one observation, since what happens within a game hangs
+together. Rankings count only differences of more than two standard errors: see ``ranks``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import hashlib
+import json
+import multiprocessing
+import os
+import time
+from collections import defaultdict
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+
+from battleline import engine as e
+from battleline.ai import bot as ai
+from battleline.ai import features as ft
+from battleline.ai.analysis import Analyst, _draw_each
+from battleline.ai.search import UNDECIDED, outcome
+from battleline.cards import ALEXANDER, DARIUS, FOG, MUD, N_CARDS, N_TROOPS, SCOUT, TACTICS
+from battleline.formations import CATEGORY_NAMES, PHALANX, WEDGE, strength
+from battleline.game import Game
+
+ROOT = Path(__file__).parent.parent
+OUT = ROOT / "client/src/statistics.json"
+KEPT = ROOT / "runs/statistics"
+
+CANDIDATES = 8  # moves General examines
+MAX_ACTIONS = 600  # two players can pass forever
+TO_THE_END = 400  # decisions; more than any game has
+STAGES = (5, 10, 15)  # a player's own turns: 1-5, 6-10, 11-15, and the rest
+PLAYOUTS = 24
+PLAYED_OUT = 2  # draws a game that are played out to the end
+ONE_THREAD = (
+    "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMBA_NUM_THREADS",
+)  # fmt: skip
+
+
+# ── Playing ──────────────────────────────────────────────────────────────────
+
+
+def general(seed: int) -> ai.Bot:
+    bot = ai.Bot("general", seed)
+    bot.search.candidates = CANDIDATES
+    bot.search.seconds = 60.0  # a busy machine must not make it play worse
+    return bot
+
+
+def bot_id() -> str:
+    """Changes whenever the bot might play differently."""
+    settings = {k: v for k, v in vars(general(0).search).items() if isinstance(v, int | float)}
+    digest = hashlib.sha256(repr(sorted(settings.items())).encode())
+    for path in (ai.WEIGHTS, ai.VALUE_WEIGHTS):
+        digest.update(path.read_bytes())
+    return f"general-{digest.hexdigest()[:8]}"
+
+
+def play(seed: int) -> dict:
+    game = Game(order=np.random.default_rng(seed).permutation(N_CARDS).tolist())
+    bot = general(seed)
+    while not game.over and len(game.actions) < MAX_ACTIONS:
+        game.play(game.turn, bot.choose(game))
+    return {"seed": seed, "order": game.order, "actions": game.actions}
+
+
+def _step_back() -> None:
+    """Let everything else on the machine go first."""
+    os.nice(max(0, 10 - os.nice(0)))
+
+
+def spread(job, work, workers: int, label: str):
+    """``job`` for each item, in low-priority processes, reporting progress."""
+    os.environ |= dict.fromkeys(ONE_THREAD, "1")  # the workers inherit it before loading numpy
+    work, began = list(work), time.monotonic()
+    every = max(1, len(work) // 20)
+    with multiprocessing.get_context("spawn").Pool(workers, _step_back) as pool:
+        for done, result in enumerate(pool.imap_unordered(job, work), 1):
+            yield result
+            if done % every == 0 or done == len(work):
+                print(f"{label}: {done}/{len(work)}, {time.monotonic() - began:.0f} s", flush=True)
+
+
+def games(count: int, workers: int) -> list[dict]:
+    """The first ``count`` games of this bot, played now unless they were before."""
+    path = KEPT / f"{bot_id()}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # A run that was cut short may have left half a line.
+    lines = path.read_text().splitlines() if path.exists() else []
+    known = {g["seed"]: g for g in (json.loads(x) for x in lines if x.endswith("}"))}
+    missing = [seed for seed in range(count) if seed not in known]
+    if missing:
+        with path.open("a") as file:
+            file.write("\n" if lines and not lines[-1].endswith("}") else "")
+            for game in spread(play, missing, workers, "played"):
+                known[game["seed"]] = game
+                file.write(json.dumps(game) + "\n")
+                file.flush()
+    return [known[seed] for seed in range(count)]
+
+
+# ── Judging ──────────────────────────────────────────────────────────────────
+
+
+@functools.cache
+def to_the_end() -> Analyst:
+    """Plays games out with the network alone, which needs no critic."""
+    return Analyst(ai.analyst().policy, ai.analyst().value, depth=TO_THE_END)
+
+
+def chances(states: list, player: int) -> np.ndarray:
+    """The critic's chance of winning for ``player`` in each position."""
+    n = len(states)
+    g = np.zeros((2, n, ft.N_GLOBAL), np.float32)
+    flags = np.zeros((2, n, e.N_FLAGS, ft.N_FLAG), np.float32)
+    known, mover = np.full(n, UNDECIDED), np.empty(n, np.int64)
+    for i, s in enumerate(states):
+        mover[i] = s.turn
+        if s.phase == e.OVER:
+            known[i] = outcome(s, player)
+        for p in range(2):
+            ft.observe(s, s.turn if p == 0 else 1 - s.turn, g[p, i], flags[p, i])
+    judged = np.where(mover == player, 1.0, -1.0) * ai.analyst().value(g, flags)
+    return 0.5 + 0.5 * np.where(known == UNDECIDED, judged, known)
+
+
+def after_each_draw(s, deck: int) -> tuple[np.ndarray, np.ndarray]:
+    """Every card left in ``deck``, and the mover's chance of winning after drawing it."""
+    cards = s.deck[deck, : s.deck_n[deck]].astype(np.int64)
+    n = len(cards)
+    g = np.zeros((2, n, ft.N_GLOBAL), np.float32)
+    flags = np.zeros((2, n, e.N_FLAGS, ft.N_FLAG), np.float32)
+    result, mover = np.empty(n), np.empty(n, np.int64)
+    _draw_each(s, e.A_DECK + deck, cards, e.new_states(1), g, flags, result, mover)
+    judged = np.where(mover == s.turn, 1.0, -1.0) * ai.analyst().value(g, flags)
+    return cards, 0.5 + 0.5 * np.where(result == UNDECIDED, judged, result)
+
+
+def copy(state):
+    s = e.new_states(1)
+    s[0] = state
+    return s[0]
+
+
+def with_draw(state, card: int):
+    """The position after the mover drew ``card``."""
+    s = copy(state)
+    d = 0 if card < N_TROOPS else 1
+    top = s.deck_n[d] - 1
+    s.deck[d, np.flatnonzero(s.deck[d] == card)[0]] = s.deck[d, top]
+    s.deck[d, top] = card
+    e.apply(s, e.A_DECK + d)
+    ft.auto_claim(s)
+    return s
+
+
+def with_flag(state, flag: int, player: int):
+    """The position if ``player`` had already claimed ``flag``."""
+    s = copy(state)
+    s.claimed[flag] = player
+    if e._has_won(s, player):
+        s.winner, s.phase = player, e.OVER
+    return s
+
+
+def played_out(state, player: int, luck) -> float:
+    """How often ``player`` wins from here, over new deck orders."""
+    if state.phase == e.OVER:
+        return 0.5 + 0.5 * outcome(state, player)
+    won = float(to_the_end()._results(state, -1, luck, face_up=True).mean())
+    return won if state.turn == player else 1 - won
+
+
+# ── Measuring one game ───────────────────────────────────────────────────────
+
+
+class Tally:
+    """Sums and counts by key, from which every average on the page is made."""
+
+    def __init__(self):
+        self.rows = defaultdict(lambda: [0.0, 0.0])
+
+    def add(self, *key, value: float, weight: float = 1.0):
+        row = self.rows["/".join(map(str, key))]
+        row[0] += value * weight
+        row[1] += weight
+
+
+def stage(turn: int) -> int:
+    return int(np.searchsorted(STAGES, turn))
+
+
+def measure(record: dict) -> dict:
+    """What one game adds to every statistic. Seat 0 went first."""
+    game = Game(order=record["order"])
+    s, t = game.state, Tally()
+    rng = np.random.default_rng(record["seed"] + 1_000_000)
+    seen_ply = -1
+    path = []  # the first player's chance at the start of every turn
+    leads = []  # and how many Flags they were ahead by
+    drawn_luck = 0.0
+    first_claim = None
+    tactics: set[int] = set()  # drawn, and played
+    used: set[int] = set()
+    checks = []  # positions to play out, a few of which are chosen at random
+
+    for action in record["actions"]:
+        me, turn = int(s.turn), int(s.ply) // 2 + 1
+        if s.phase == e.PLAY and s.ply != seen_ply:
+            seen_ply = int(s.ply)
+            path.append(float(chances([s], 0)[0]))
+            leads.append(game.flags_won(0) - game.flags_won(1))
+
+        if e.A_DECK <= action < e.A_RETURN:
+            drawn = int(s.deck[action - e.A_DECK, s.deck_n[action - e.A_DECK] - 1])
+            luck = ai.analyst().luck(s, action)
+            drawn_luck += luck if me == 0 else -luck
+            if drawn >= N_TROOPS:
+                tactics.add(drawn)
+            if s.phase == e.DRAW and min(s.deck_n) > 0 and not s.known_top.any():
+                _measure_draw(t, s, action, turn)
+                checks.append(copy(s))
+        elif e.A_CLAIM <= action < e.A_END:
+            if first_claim is None:
+                first_claim = me
+                _measure_first_flag(t, s, rng)
+        elif action < e.A_TACTIC:
+            flag = action % e.N_FLAGS
+            if turn <= 3:
+                for d in range(5):
+                    t.add("early_flag", d, value=abs(flag - 4) == d)
+        elif action < e.A_PLACE:
+            used.add(_tactic_played(action))
+        game.play(me, action)
+
+    for card in tactics:
+        t.add("tactic_used", TACTICS[card - N_TROOPS], value=card in used)
+    for i in rng.integers(len(checks), size=PLAYED_OUT if checks else 0):
+        _play_out_draw(t, checks[i], len(checks) / PLAYED_OUT, rng)
+    _measure_end(t, game, path, leads, first_claim)
+    return {
+        "tally": dict(t.rows),
+        "won": 0.5 if game.winner is None else float(game.winner == 0),
+        "luck": drawn_luck,
+        "start": path[0],
+    }
+
+
+def _measure_draw(t, s, action, turn):
+    """Compare every card that could have come, from both decks, in this one position."""
+    _compare(t, "critic", s, *_judged(s))
+    took = action == e.A_DECK + 1
+    t.add("took_tactic", "turn", min(turn, 20), value=took)
+    t.add("took_tactic", "all", value=took)
+    t.add("took_tactic", "held", min(int(s.hand[s.turn, N_TROOPS:].sum()), 3), value=took)
+
+
+def _judged(s):
+    """Chances after each draw according to the critic: by Troop value, and by Tactics card."""
+    cards, troop = after_each_draw(s, 0)
+    tactics, tactic = after_each_draw(s, 1)
+    by_value = {
+        v + 1: (troop[cards % 10 == v].mean(), int((cards % 10 == v).sum()))
+        for v in range(10)
+        if (cards % 10 == v).any()
+    }
+    return by_value, dict(zip(tactics.tolist(), tactic, strict=True))
+
+
+def _compare(t, how, s, by_value, by_tactic, weight=1.0):
+    """Every card against the average Troop card that could have come."""
+    usual = np.average([c for c, _ in by_value.values()], weights=[n for _, n in by_value.values()])
+    for v, (chance, _) in by_value.items():
+        t.add(how, "troop", v, value=chance - usual, weight=weight)
+    for card, chance in by_tactic.items():
+        t.add(how, "tactic", TACTICS[card - N_TROOPS], value=chance - usual, weight=weight)
+    gap = np.mean(list(by_tactic.values())) - usual
+    turn = int(s.ply) // 2 + 1
+    for key in ("deck/all", f"deck_stage/{stage(turn)}"):
+        t.add(how, key, value=gap, weight=weight)
+
+
+def _play_out_draw(t, s, weight, rng):
+    """The same comparison by playing on to the end, next to what the critic says here."""
+    luck, me = rng.random((PLAYOUTS, N_CARDS)), int(s.turn)
+    judged, by_tactic = _judged(s)
+    left = s.deck[0, : s.deck_n[0]]
+    by_value = {}
+    for v, (_, n) in judged.items():
+        card = int(rng.choice(left[left % 10 == v - 1]))
+        by_value[v] = played_out(with_draw(s, card), me, luck), n
+    played = {card: played_out(with_draw(s, card), me, luck) for card in by_tactic}
+    _compare(t, "played", s, by_value, played, weight)
+    _compare(t, "critic_there", s, judged, by_tactic, weight)
+
+
+def _measure_first_flag(t, s, rng):
+    """What each Flag is worth just before the first one is claimed: mine instead of theirs."""
+    me = int(s.turn)
+    luck = rng.random((PLAYOUTS // 2, N_CARDS))
+    mine = [with_flag(s, f, me) for f in range(e.N_FLAGS)]
+    theirs = [with_flag(s, f, 1 - me) for f in range(e.N_FLAGS)]
+    swing = chances(mine, me) - chances(theirs, me)
+    for f in range(e.N_FLAGS):
+        t.add("flag_worth", abs(f - 4), value=swing[f])
+        truth = played_out(mine[f], me, luck) - played_out(theirs[f], me, luck)
+        t.add("flag_played", abs(f - 4), value=truth)
+
+
+def _tactic_played(action: int) -> int:
+    if action < e.A_SCOUT:
+        return N_TROOPS + (action - e.A_TACTIC) // e.N_FLAGS
+    kinds = [e.A_REDEPLOY, e.A_DESERTER, e.A_TRAITOR]
+    return SCOUT + int(np.searchsorted(kinds, action, "right"))
+
+
+def _measure_end(t, game, path, leads, first_claim):
+    s = game.state
+    winner = game.winner
+    t.add("turns", value=int(s.ply) + 1)
+    t.add("unfinished", value=winner is None)
+    if winner is None:
+        return
+    held = [int(s.claimed[f] == winner) for f in range(e.N_FLAGS)]
+    three = any(all(held[f : f + 3]) for f in range(7))
+    five = sum(held) >= 5
+    for name, value in (("three", three and not five), ("five", five and not three),
+                        ("both", three and five)):  # fmt: skip
+        t.add("ending", name, value=value)
+    if first_claim is not None:
+        t.add("first_claim_wins", value=first_claim == winner)
+
+    # Turning a game around
+    mine = np.array(path if winner == 0 else [1 - c for c in path])
+    lead = np.array(leads if winner == 0 else [-n for n in leads])
+    for low in (10, 25, 50):
+        t.add("comeback", low, value=mine.min() < low / 100)
+    for behind in (1, 2, 3):
+        for player in (winner, 1 - winner):
+            if (lead if player == winner else -lead).min() <= -behind:
+                t.add("behind_wins", behind, value=player == winner)
+    for turns in (5, 10, 15, 20):  # turns each
+        if 2 * turns < len(mine):
+            t.add("favorite_wins", turns, value=mine[2 * turns] > 0.5)
+
+    for f in range(e.N_FLAGS):
+        owner = s.claimed[f]
+        size, fog = e.slots(s, f), s.fog[f] != e.NOBODY
+        made = {}
+        for p in range(2):
+            cards = s.side[p, f, : s.side_n[p, f]].tolist()
+            if len(cards) < size:
+                continue
+            made[p] = strength(cards, size, bool(fog))
+            if fog:
+                continue
+            category, total = made[p] // 64, made[p] % 64
+            name = CATEGORY_NAMES[category]
+            for other in CATEGORY_NAMES[1:]:
+                t.add("formation_made", other, value=other == name)
+            if owner != e.NOBODY:
+                t.add("formation_wins", name, value=owner == p)
+                if size == 3 and category >= PHALANX:
+                    highest = total // 3 + (category == WEDGE)
+                    t.add("formation_highest", name, highest, value=owner == p)
+            if ALEXANDER in cards or DARIUS in cards:
+                t.add("leader_in_wedge", value=category == WEDGE)
+        if owner != e.NOBODY:
+            if len(made) < 2:
+                how = "early"
+            elif made[0] == made[1]:
+                how = "tie"
+            else:
+                how = "total" if fog or made[0] // 64 == made[1] // 64 else "kind"
+            for other in ("early", "kind", "total", "tie"):
+                t.add("decided", other, value=other == how)
+            for card, where in ((FOG, s.fog), (MUD, s.mud)):
+                if where[f] != e.NOBODY:
+                    t.add("cover_wins", TACTICS[card - N_TROOPS], value=where[f] == owner)
+
+
+# ── Opening hands and first moves ────────────────────────────────────────────
+
+SUPPORT = ("neighbor", "near", "same", "alone")
+DEALS_PER_JOB = 500
+OPENING_DEALS = 48
+
+
+def _support(card: int, hand: list[int]) -> str:
+    """The best partner this card has in the hand."""
+    others = [c for c in hand if c != card]
+    gaps = [abs(c - card) for c in others if c // 10 == card // 10]
+    if 1 in gaps:
+        return "neighbor"
+    if 2 in gaps:
+        return "near"
+    return "same" if any(c % 10 == card % 10 for c in others) else "alone"
+
+
+def hands(seed: int) -> list[tuple]:
+    """Both players' chances and what their hands contain, and who won when the network, which
+    is quick because it does not look ahead, played the game out. For many deals."""
+    rng = np.random.default_rng([7, seed])
+    states = [Game(order=rng.permutation(N_CARDS).tolist()).state for _ in range(DEALS_PER_JOB)]
+    chance = chances(states, 0)
+    out = []
+    for s, c in zip(states, chance, strict=True):
+        won = played_out(s, 0, rng.random((1, N_CARDS)))
+        for p in range(2):
+            hand = np.flatnonzero(s.hand[p]).tolist()
+            values = np.bincount([x % 10 for x in hand], minlength=10)
+            wedge = any({x + 1, x + 2} <= set(hand) and x % 10 < 8 for x in hand)
+            out.append((float(c if p == 0 else 1 - c), p, wedge, int(values.max()) >= 3,
+                        sum(x % 10 + 1 for x in hand), won))  # fmt: skip
+    return out
+
+
+def opening(seed: int) -> dict:
+    """Every first move for one random hand, played out to the end over the same imagined deals.
+
+    The critic would be quicker, but is not exact enough for differences as small as these. Each
+    move counts against the average move with this hand. Flags are the same seen from either end.
+    """
+    rng = np.random.default_rng([8, seed])
+    s = Game(order=rng.permutation(N_CARDS).tolist()).state
+    hand = np.flatnonzero(s.hand[0]).tolist()
+    luck = rng.random((OPENING_DEALS, N_CARDS))
+    side = int(rng.integers(2))
+    won = np.array([
+        [to_the_end()._results(s, c * e.N_FLAGS + (4 - d if side else 4 + d), luck).mean()
+         for d in range(5)]
+        for c in hand
+    ])  # fmt: skip
+    won -= won.mean()
+    t = Tally()
+    for card, row in zip(hand, won, strict=True):
+        t.add("opening_value", card % 10 + 1, value=row.mean())
+        t.add("opening_support", _support(card, hand), value=row.mean())
+    for d in range(5):
+        t.add("opening_flag", d, value=won[:, d].mean())
+    return {"tally": dict(t.rows)}
+
+
+# ── Adding up ────────────────────────────────────────────────────────────────
+
+
+class Sums:
+    """Averages over games, with errors that treat each game as one observation."""
+
+    def __init__(self, parts: list[dict]):
+        self.n = len(parts)
+        keys = sorted({k for p in parts for k in p["tally"]})
+        self.at = {k: i for i, k in enumerate(keys)}
+        self.values = np.zeros((2, len(keys), self.n))
+        for g, part in enumerate(parts):
+            for k, row in part["tally"].items():
+                self.values[:, self.at[k], g] = row
+
+    def _parts(self, key):
+        """An average, and how far each game pulls it away from the average of the others."""
+        if key not in self.at:
+            return 0.0, np.zeros(self.n)
+        total, weight = self.values[:, self.at[key]]
+        mean = total.sum() / weight.sum()
+        return mean, (total - mean * weight) / weight.sum()
+
+    def get(self, *key) -> dict:
+        """``value`` and its standard ``error``, and over how many cases ``n``."""
+        name = "/".join(map(str, key))
+        return self._row(name, *self._parts(name))
+
+    def _row(self, name, mean, pull) -> dict:
+        n = round(self.values[1, self.at[name]].sum()) if name in self.at else 0
+        error = float((pull**2).sum() ** 0.5)
+        if error < 1e-9 and n:  # always or never so far, which is no proof
+            error = 1.5 / n  # so that two errors make the usual "rule of three"
+        return {"value": round(float(mean), 5), "error": round(error, 5), "n": n}
+
+    def _corrected(self, name):
+        """The critic's average over all draws, plus how much playing on differed from it."""
+        judged, played, there = (
+            self._parts(f"{how}/{name}") for how in ("critic", "played", "critic_there")
+        )
+        return judged[0] + played[0] - there[0], judged[1] + played[1] - there[1]
+
+    def corrected(self, group: str, names) -> list[dict]:
+        return [
+            {"id": n} | self._row(f"critic/{group}/{n}", *self._corrected(f"{group}/{n}"))
+            for n in names
+        ]
+
+    def list(self, group: str, names, **extra) -> list[dict]:
+        return [{"id": n} | self.get(group, n) for n in names]
+
+    def ranked(self, group: str, names, corrected=False) -> list[dict]:
+        """Best first. A rank is one more than how many are clearly better, so some share one."""
+        rows = self.corrected(group, names) if corrected else self.list(group, names)
+        rows.sort(key=lambda r: -r["value"])
+        find = self._corrected if corrected else self._parts
+        parts = {n: find(f"{group}/{n}") for n in names}
+        rank = 1
+        for row in rows:
+            mean, pull = parts[row["id"]]
+            clearly_better = sum(
+                bool(other - mean > 2 * ((theirs - pull) ** 2).sum() ** 0.5)
+                for other, theirs in parts.values()
+            )
+            row["rank"] = rank = max(rank, 1 + clearly_better)
+        return rows
+
+
+def plain(values) -> dict:
+    values = np.asarray(values, float)
+    return {
+        "value": round(float(values.mean()), 5),
+        "error": round(float(values.std(ddof=1) / len(values) ** 0.5), 5),
+        "n": len(values),
+    }
+
+
+def summarize(parts: list[dict], deals: list[tuple], openings: list[dict]) -> dict:
+    s, o = Sums(parts), Sums(openings)
+    values, kinds = range(1, 11), CATEGORY_NAMES[:0:-1]
+    won = np.array([p["won"] for p in parts])
+    luck = np.array([p["luck"] for p in parts])
+    start = np.array([p["start"] for p in parts])
+
+    # The luck of the draw averages zero whatever the critic thinks, so taking it off each result
+    # leaves the first player's advantage as it was and most of the noise gone.
+    average = plain([d[0] for d in deals if d[1] == 0])
+    deal = start - average["value"]
+    first = plain(won - luck - deal)
+    first["error"] = round(float(np.hypot(first["error"], average["error"])), 5)
+
+    chance = np.array([d[0] for d in deals])
+    usual = np.where([d[1] == 0 for d in deals], average["value"], 1 - average["value"])
+    edge = chance - usual  # going first aside
+    order = np.sort(edge)
+    tenth = len(order) // 10
+    totals = np.array([d[4] for d in deals])
+    marks = {
+        "wedge": np.array([d[2] for d in deals]),
+        "three": np.array([d[3] for d in deals]),
+        "high": totals >= np.quantile(totals, 0.8),
+        "low": totals <= np.quantile(totals, 0.2),
+    }
+    total_luck = luck + deal
+    clear = won != 0.5
+
+    return {
+        "tactics": s.ranked("tactic", TACTICS, corrected=True),
+        "tactics_used": s.list("tactic_used", TACTICS),
+        "leader_in_wedge": s.get("leader_in_wedge"),
+        "cover_wins": s.list("cover_wins", ("fog", "mud")),
+        "troops": s.ranked("troop", values, corrected=True),
+        "decks": {
+            "took": s.get("took_tactic/all"),
+            "took_by_turn": s.list("took_tactic/turn", range(1, 21)),
+            "took_by_held": s.list("took_tactic/held", range(4)),
+            "gap": s.corrected("deck", ["all"])[0],
+            "gap_by_stage": s.corrected("deck_stage", range(4)),
+        },
+        "formations": [
+            {"id": k, "made": s.get("formation_made", k), "wins": s.get("formation_wins", k)}
+            for k in kinds
+        ],
+        "wedges": s.list("formation_highest/Wedge", range(3, 11)),
+        "phalanxes": s.list("formation_highest/Phalanx", values),
+        "decided": s.list("decided", ("early", "kind", "total", "tie")),
+        "flags": s.ranked("flag_played", range(5)),
+        "early_flags": s.list("early_flag", range(5)),
+        "first_player": plain([d[5] for d in deals if d[1] == 0]),
+        "first_player_general": first,
+        "luck": {
+            "luckier_won": plain((won == (total_luck > 0))[clear]),
+            "slope": round(float(np.polyfit(total_luck, won, 1)[0]), 3),
+            "share": round(float(np.corrcoef(total_luck, won)[0, 1] ** 2), 3),
+        },
+        "ending": s.list("ending", ("three", "five", "both")),
+        "unfinished": s.get("unfinished"),
+        "turns": s.get("turns"),
+        "turns_spread": np.quantile(s.values[0, s.at["turns"]], (0.1, 0.5, 0.9)).tolist(),
+        "first_claim_wins": s.get("first_claim_wins"),
+        "comeback": s.list("comeback", (10, 25, 50)),
+        "behind_wins": s.list("behind_wins", (1, 2, 3)),
+        "favorite_wins": s.list("favorite_wins", (5, 10, 15, 20)),
+        "hands": {
+            "best_tenth": plain(0.5 + order[-tenth:]),
+            "worst_tenth": plain(0.5 + order[:tenth]),
+            "marks": [
+                {"id": k} | plain(edge[m]) | {"share": round(float(m.mean()), 4)}
+                for k, m in marks.items()
+            ],
+        },
+        "opening": {
+            "value": o.ranked("opening_value", values),
+            "support": o.ranked("opening_support", SUPPORT),
+            "flag": o.ranked("opening_flag", range(5)),
+        },
+        # The critic by itself, to see how far playing on moved it
+        "critic": {
+            "tactics": s.list("critic/tactic", TACTICS),
+            "troops": s.list("critic/troop", values),
+            "flags": s.list("flag_worth", range(5)),
+        },
+    }
+
+
+def report(parts: list[dict], deals: list[tuple], openings: list[dict]) -> dict:
+    """Everything the page shows, and where it came from."""
+    summary = summarize(parts, deals, openings)
+    source = {
+        "bot": bot_id(),
+        "level": "general",
+        "candidates": CANDIDATES,
+        "games": len(parts),
+        "draws": summary["decks"]["took"]["n"],
+        "deals": len(deals) // 2,
+        "openings": len(openings),
+        "date": date.today().isoformat(),
+    }
+    return {"source": source} | summary
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--games", type=int, default=800)
+    parser.add_argument("--openings", type=int, default=900, help="hands to try first moves with")
+    parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--out", type=Path, default=OUT)
+    args = parser.parse_args()
+    if ai.analyst().value is None:
+        parser.error("this needs value.npz")
+
+    played = games(args.games, args.workers)
+    parts = list(spread(measure, played, args.workers, "measured"))
+    deals = [d for part in spread(hands, range(40), args.workers, "dealt") for d in part]
+    openings = list(spread(opening, range(args.openings), args.workers, "opened"))
+    args.out.write_text(json.dumps(report(parts, deals, openings), indent=1) + "\n")
+    print(f"Saved to {args.out}")
+
+
+if __name__ == "__main__":
+    main()
