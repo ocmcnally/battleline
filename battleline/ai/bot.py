@@ -73,6 +73,9 @@ class Bot:
         o = self.observation.update(game.state)
         logits = self.policy.logits(o.globals, o.flags, o.act, o.act_flag, o.act_card)
         if self.search:
+            # The network can be blind to a win by an unusual move, and then never tries it.
+            if DEPTH and (sure := analyst().sure_win(game.state, o.ids.tolist())) is not None:
+                return sure
             return int(o.ids[self.search.choose(game.state, o.ids, logits)])
         if self.temperature > 0:
             logits = logits / self.temperature + self.rng.gumbel(size=len(logits))

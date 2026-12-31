@@ -32,18 +32,26 @@
 
 General does not simply play the network's favourite move (`battleline/ai/search.py`):
 
-1. Take the network's top few actions.
-2. Imagine a deal of every card the player cannot see. The sizes of the opponent's hand and the
+1. If some action wins for certain, now or next turn whatever the opponent holds, play it. This counts
+   hands instead of guessing (`endgame.py`) and checks every legal action.
+2. Otherwise take the network's top eight actions, and the four of the others that do best in a quick
+   look: six imagined deals, two decisions deep.
+3. Imagine a deal of every card the player cannot see. The sizes of the opponent's hand and the
    decks, and cards the player put back with Scout, stay as they are. The real hidden cards are
    never read; tests reshuffle them and check that the choice stays the same.
-3. Try each action in that imagined game and let the network play both sides for 12 more
+4. Try each action in that imagined game and let the network play both sides for 12 more
    decisions (`rollout.py`). The critic from training (`value.npz`) then says who is winning. It
    sees both hands, which is fair because both are imagined or the player's own.
-4. Repeat for 32 imagined deals, the same ones for every action, and play the action with the best
-   average. The network's own preference counts too.
+5. Repeat for 32 imagined deals, the same ones for every action. Those clearly behind drop out, and the
+   rest go on for up to 128. Play the action with the best average. The network's own preference counts
+   too, but for 1.5 points of winning chance at most.
+
+Steps 1 and 2 and the limit in step 5 are there because the network can be all but certain and wrong. In
+games against a person, General passed up 9 of 46 certain wins, one of them ranked 20th by the network,
+and played a move 5 points worse than one it had tried, since the network's preference outweighed that.
 
 Playing on needs numba. Without it, General uses 16 deals and asks the critic straight after the
-action. Without `value.npz` it plays the network's first choice. `python -m battleline.ai.bot`
+action, tries the network's top four only, and skips step 1. Without `value.npz` it plays the network's first choice. `python -m battleline.ai.bot`
 compiles everything ahead of time, so that no player has to wait for it.
 
 `policy.npz` and `value.npz` should come from the same training run: `training.train` writes both.
@@ -59,8 +67,15 @@ seats swapped, against the network alone (iteration 441 of the first training ru
 | The same, trusting (`TAU` 0.01, nothing skipped) | 1,000 | 68.4% ± 1.4 |
 | Without numba: 16 deals, critic only, cautious | 3,000 | 54.3% ± 0.8 |
 
-General uses the trusting settings with 32 deals and 12 decisions. A decision takes 44 ms on average
-and 84 ms at most on one core of an Apple laptop; without numba, 64 ms and 398 ms.
+Since then, General against its previous version, both with the trusting settings, 32 deals and 12 decisions:
+
+| Change | Games | Score |
+| --- | --- | --- |
+| Eight actions instead of four | 600 | 55.2% ± 1.8 |
+| Four more by a quick look, up to 128 deals, preference limited | 400 | 54.2% ± 2.1 |
+
+Both sides took certain wins in the second match. A decision takes about 0.4 seconds on average on a busy
+Apple laptop, and thinking stops after 2 seconds; without numba, 64 ms on average.
 
 ## Judging positions and moves
 

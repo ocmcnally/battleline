@@ -20,12 +20,18 @@ from .net import PolicyNet, _relu
 from .rollout import dot, pack, play_one, workspace
 
 UNDECIDED = 2.0
-SECONDS = 0.8  # the longest a search may think, give or take one imagined world
+SECONDS = 2.0  # the longest a search may think, give or take one imagined world
 
 # Playing on makes search much stronger but needs compiled code. Without numba the value network
 # judges the position straight after the action. That is a rougher answer, so it gets less say
-# (TAU) and only decisions the policy is unsure about are searched (FLOOR).
-DEPTH, WORLDS, TAU, FLOOR = (12, 32, 0.01, 0.0) if JIT else (0, 16, 0.03, 0.02)
+# (TAU), fewer actions are tried, and those the policy thinks unlikely are left out (FLOOR).
+DEPTH, WORLDS, CANDIDATES, TAU, FLOOR = (12, 32, 8, 0.01, 0.0) if JIT else (0, 16, 4, 0.03, 0.02)
+# The policy can be all but certain and wrong. So a quick look at everything else adds the EXTRA
+# actions that turn out best, its preference counts for LIMIT units of logit at most, and actions
+# that are close are tried in up to ROUNDS times as many worlds.
+EXTRA, LIMIT, ROUNDS = (4, 3.0, 4) if JIT else (0, np.inf, 1)
+LOOKS, LOOK_DEPTH = 6, 2  # imagined worlds for that quick look, and decisions played on in each
+CLOSE = 0.004  # results, from -1 to 1, that differ by less than twice this are close at any rate
 
 
 @njit(cache=True)
@@ -132,47 +138,72 @@ def _try(net, depth, root, luck, action, state, room, g, flags):
 
 
 class Search:
-    """Improves a policy's choice by looking at where its favourite actions lead.
+    """Improves a policy's choice by looking at where actions lead.
 
     Each candidate is tried in the same imagined worlds, and the value network judges the
     positions that follow. The policy's own preference still counts: ``tau`` sets how much.
     It stops after ``seconds``, however few worlds it has seen by then.
     """
 
-    def __init__(self, value: ValueNet, policy: PolicyNet, *, candidates=4, worlds=WORLDS,
-                 depth=DEPTH, tau=TAU, floor=FLOOR, seconds=SECONDS, seed=None):  # fmt: skip
+    def __init__(self, value: ValueNet, policy: PolicyNet, *, candidates=CANDIDATES, extra=EXTRA,
+                 worlds=WORLDS, rounds=ROUNDS, depth=DEPTH, tau=TAU, floor=FLOOR, limit=LIMIT,
+                 seconds=SECONDS, seed=None):  # fmt: skip
         self.value, self.net = value, pack(policy.w)
-        self.candidates, self.worlds, self.depth = candidates, worlds, depth
-        self.tau, self.floor, self.seconds = tau, floor, seconds
+        self.candidates, self.extra, self.worlds, self.rounds = candidates, extra, worlds, rounds
+        self.depth, self.tau, self.floor, self.limit = depth, tau, floor, limit
+        self.seconds = seconds
         self.rng = np.random.default_rng(seed)
         self._state = e.new_states(1)
         self._room = workspace()
 
     def choose(self, state, ids, logits) -> int:
         """Index into ``ids`` of the action to play."""
+        stop = time.monotonic() + self.seconds
         logp = logits - logits.max()
         logp = logp - np.log(np.exp(logp).sum())
-        tried = np.argsort(-logits, kind="stable")[: self.candidates]
+        order = np.argsort(-logits, kind="stable")
+        tried, rest = order[: self.candidates], order[self.candidates :]
         tried = tried[np.exp(logp[tried]) > self.floor]
+        if self.extra and len(rest):
+            looks = self._results(state, ids[rest], LOOKS, min(LOOK_DEPTH, self.depth), stop)
+            best = np.argsort(-looks.mean(axis=1), kind="stable")[: self.extra]
+            tried = np.concatenate([tried, rest[best]])
         if len(tried) < 2:
             return int(np.argmax(logits))
-        me, k = state.turn, len(tried)
-        total, rounds = np.zeros(k), 0
-        stop = time.monotonic() + self.seconds
-        while rounds < self.worlds and (rounds == 0 or time.monotonic() < stop):
+        prior = self.tau * np.maximum(logp[tried], logp.max() - self.limit)
+        close, seen = np.arange(len(tried)), np.empty((len(tried), 0))
+        for _ in range(self.rounds):
+            new = self._results(state, ids[tried[close]], self.worlds, self.depth, stop)
+            seen = np.concatenate([seen, new], axis=1)
+            score = seen.mean(axis=1) + prior[close]
+            lead = np.argmax(score)
+            best = close[lead]
+            error = (seen[lead] - seen).std(axis=1) / seen.shape[1] ** 0.5
+            still = score[lead] - score <= 2 * np.maximum(error, CLOSE)
+            close, seen = close[still], seen[still]
+            if len(close) == 1 or time.monotonic() >= stop:
+                break
+        return int(tried[best])
+
+    def _results(self, state, actions, worlds: int, depth: int, stop: float) -> np.ndarray:
+        """How each action turns out for the player to move, in each of the same imagined worlds.
+
+        At least one world is tried, and no more once it is time to ``stop``.
+        """
+        me, k, columns = state.turn, len(actions), []
+        while len(columns) < worlds and (not columns or time.monotonic() < stop):
             luck = self.rng.random(N_CARDS)
             g = np.zeros((2, k, ft.N_GLOBAL), np.float32)
             flags = np.zeros((2, k, e.N_FLAGS, ft.N_FLAG), np.float32)
             sign, result = np.ones(k), np.zeros(k)
-            for i, a in enumerate(tried):
+            for i, a in enumerate(actions):
                 result[i] = _try(
-                    self.net, self.depth, state, luck, int(ids[a]),
+                    self.net, depth, state, luck, int(a),
                     self._state, self._room, g[:, i], flags[:, i],
                 )  # fmt: skip
                 sign[i] = 1.0 if self._state[0].turn == me else -1.0
-            total += np.where(result == UNDECIDED, sign * self.value(g, flags), result)
-            rounds += 1
-        return int(tried[np.argmax(logp[tried] + total / rounds / self.tau)])
+            columns.append(np.where(result == UNDECIDED, sign * self.value(g, flags), result))
+        return np.stack(columns, axis=1)
 
 
 __all__ = ["Search", "ValueNet", "determinize", "outcome"]

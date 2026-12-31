@@ -271,13 +271,27 @@ class Analyst:
             return {}  # a draw settles nothing on the table
         me = int(state.turn)
         counts = {a: endgame.count(self._line(state, a)[1], me) for a in losses}
-        if not any(c and c.certain for c in counts.values()) and endgame.near(state, me):
-            for a in Observation().update(state).ids.tolist():
-                c = None if a in counts else endgame.count(self._line(state, a)[1], me)
-                if c and c.certain:
-                    counts[a] = c
-                    break
+        if not any(c and c.certain for c in counts.values()):
+            sure = self.sure_win(state, Observation().update(state).ids.tolist())
+            if sure is not None:
+                counts[sure] = endgame.count(self._line(state, sure)[1], me)
         return {a: c for a, c in counts.items() if c}
+
+    def sure_win(self, state, actions: list[int]) -> int | None:
+        """One of ``actions`` that wins now or, failing that, next turn whatever the opponent has.
+
+        Uses only what the player to move can see.
+        """
+        me, later = int(state.turn), None
+        if state.phase not in (e.PLAY, e.REDEPLOY_TO, e.TRAITOR_TO) or not endgame.near(state, me):
+            return None
+        for a in actions:
+            after = self._line(state, a)[1]
+            if after.phase == e.OVER and after.winner == me:
+                return a
+            if later is None and (c := endgame.count(after, me)) and c.certain:
+                later = a
+        return later
 
     def _pick(self, state, ids, logits, tried, rng) -> tuple[int, np.ndarray, float]:
         """Which of ``tried`` is strongest, how far the others are behind, and its chance."""

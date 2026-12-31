@@ -181,18 +181,17 @@ def test_a_winning_claim_is_found():
     s.deck[0, : len(rest)] = rest
     s.deck_n[0] = len(rest)
     o = Observation().update(s)
-    search = Search(
-        value_net(),
-        policy_net(),
-        depth=0,
-        candidates=99,
-        floor=0.0,
-        worlds=1,
-        seconds=np.inf,
-        seed=0,
-    )
-    picked = int(o.ids[search.choose(s, o.ids, np.zeros(len(o.ids), np.float32))])
-    assert picked == 9 * 9 + 2  # red 10 completes 8-9-10 at the third Flag
+    wins = 9 * 9 + 2  # red 10 completes 8-9-10 at the third Flag
+    how = {"depth": 0, "floor": 0.0, "worlds": 1, "seconds": np.inf, "seed": 0}
+    logits = np.zeros(len(o.ids), np.float32)
+    search = Search(value_net(), policy_net(), candidates=99, **how)
+    assert o.ids[search.choose(s, o.ids, logits)] == wins
+    # Even if the policy is sure that it is the worst action of all.
+    logits[o.ids == wins] = -60
+    blind = Search(value_net(), policy_net(), candidates=4, extra=0, **how)
+    assert o.ids[blind.choose(s, o.ids, logits)] != wins
+    search = Search(value_net(), policy_net(), candidates=4, extra=2, limit=3.0, **how)
+    assert o.ids[search.choose(s, o.ids, logits)] == wins
 
 
 def test_bots_break_an_endless_run_of_passes(table):
