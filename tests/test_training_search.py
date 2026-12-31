@@ -10,11 +10,12 @@ from battleline import engine as e  # noqa: E402
 from battleline.ai import rollout  # noqa: E402
 from battleline.ai.net import Observation, PolicyNet  # noqa: E402
 from battleline.ai.search import Search, ValueNet  # noqa: E402
+from battleline.cards import N_CARDS, N_TROOPS, NO_CARD  # noqa: E402
 from tests.test_search import positions, shuffle_hidden  # noqa: E402
 from training.evaluate import match  # noqa: E402
 from training.model import Actor, Critic  # noqa: E402
 from training.search import Searcher, Settings  # noqa: E402
-from training.selfplay import Encoder  # noqa: E402
+from training.selfplay import Encoder, VectorEnv  # noqa: E402
 
 
 def stack(records):
@@ -123,3 +124,32 @@ def test_a_certain_policy_can_still_be_corrected():
     tried = target > -40
     assert np.all(np.add.reduceat(tried, b.offset)[b.count > 3] == 3)  # the favourite and two more
     assert np.all(target[tried] > -30) and np.all(target[~tried] == -60)
+
+
+def test_tactics_cards_are_tried_whenever_they_can_be_played():
+    env = VectorEnv(200, 0, early=1.0)
+    states = env.states
+    b = Encoder(len(states)).encode(states)
+    prior = np.full(len(b.act), -60.0, np.float32)
+    prior[b.offset] = 0.0
+    settings = Settings(1, 2, 0, 0.1, 0.0, tactics=2, limit=6)
+    target = Searcher(*networks(), settings, 0).improve(states, b, prior)
+    ids = b.ids[b.row, np.arange(len(b.row)) - b.offset[b.row]]
+    playable = (ids >= e.A_TACTIC) & (ids < e.A_PLACE)
+    tried = np.add.reduceat((target > -40) & playable, b.offset)
+    assert np.array_equal(tried, np.minimum(np.add.reduceat(playable, b.offset), 2))
+    assert (tried == 2).sum() > 50
+
+
+def test_deals_with_early_tactics_are_whole():
+    states = VectorEnv(300, 1, early=1.0).states
+    held = states.hand[:, :, N_TROOPS:].sum(2)
+    assert held.max() == 3 and held.min() == 0
+    assert np.all(states.hand.sum(2) == e.HAND_SIZE)
+    for s in states:
+        decks = [s.deck[d, : s.deck_n[d]] for d in range(2)]
+        hands = [np.flatnonzero(s.hand[p]) for p in range(2)]
+        assert sorted(np.concatenate(decks + hands)) == list(range(N_CARDS))
+        assert np.all(decks[0] < N_TROOPS) and np.all(decks[1] >= N_TROOPS)
+        assert all(np.all(s.deck[d, s.deck_n[d] :] == NO_CARD) for d in range(2))
+    assert VectorEnv(300, 1).states.hand[:, :, N_TROOPS:].sum() == 0

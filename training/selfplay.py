@@ -8,18 +8,37 @@ from battleline import engine as e
 from battleline._jit import njit, prange
 from battleline.ai import features as ft
 from battleline.ai.search import outcome
-from battleline.cards import N_CARDS
+from battleline.cards import N_CARDS, N_TROOPS, NO_CARD
 
 ADVANCED_SHARE = 0.25  # share of games using the Advanced Rule
 
 
 @njit(cache=True)
-def _new_game(s):
+def _hand_out_tactics(s):
+    """Swap up to 3 Troops in each hand for Tactics cards, as if they had been drawn early."""
+    for p in range(2):
+        for _ in range(np.random.randint(0, 4)):
+            held = np.flatnonzero(s.hand[p, :N_TROOPS])
+            troop = held[np.random.randint(0, len(held))]
+            s.hand[p, troop] = 0
+            at = np.random.randint(0, s.deck_n[0] + 1)
+            s.deck[0, s.deck_n[0]] = s.deck[0, at]
+            s.deck[0, at] = troop
+            s.deck_n[0] += 1
+            s.deck_n[1] -= 1
+            s.hand[p, s.deck[1, s.deck_n[1]]] = 1
+            s.deck[1, s.deck_n[1]] = NO_CARD
+
+
+@njit(cache=True)
+def _new_game(s, early):
     order = np.arange(N_CARDS)
     for i in range(N_CARDS - 1, 0, -1):
         j = np.random.randint(0, i + 1)
         order[i], order[j] = order[j], order[i]
     e.deal(s, order, np.random.randint(0, 2), 1 if np.random.random() < ADVANCED_SHARE else 0)
+    if early > 0 and np.random.random() < early:
+        _hand_out_tactics(s)
 
 
 @njit(parallel=True, cache=True)
@@ -29,9 +48,9 @@ def _seed(seed, n):
 
 
 @njit(parallel=True, cache=True)
-def _reset(states):
+def _reset(states, early):
     for i in prange(len(states)):
-        _new_game(states[i])
+        _new_game(states[i], early)
 
 
 @njit(parallel=True, cache=True)
@@ -57,7 +76,7 @@ def _pack(n_actions, offsets, feats, act_flag, act_card, out_feats, out_flag, ou
 
 
 @njit(parallel=True, cache=True)
-def _step(states, actions, rewards, dones):
+def _step(states, actions, rewards, dones, early):
     for i in prange(len(states)):
         s = states[i]
         me = s.turn
@@ -68,7 +87,7 @@ def _step(states, actions, rewards, dones):
         if s.phase == e.OVER:
             dones[i] = 1
             rewards[i] = outcome(s, me)
-            _new_game(s)
+            _new_game(s, early)
 
 
 @njit(parallel=True, cache=True)
@@ -138,12 +157,17 @@ class Encoder:
 
 
 class VectorEnv:
-    def __init__(self, n: int, seed: int = 0):
-        self.n = n
+    """``early`` is the share of games in which players already hold Tactics cards at the start.
+
+    Good players rarely draw them, so ordinary games teach little about using them.
+    """
+
+    def __init__(self, n: int, seed: int = 0, early: float = 0.0):
+        self.n, self.early = n, early
         self.states = e.new_states(n)
         self._encoder = Encoder(n)
         _seed(seed, 1024)
-        _reset(self.states)
+        _reset(self.states, early)
 
     def encode(self) -> Batch:
         return self._encoder.encode(self.states)
@@ -152,5 +176,5 @@ class VectorEnv:
         """Play the ``choice``-th listed action in each game. Rewards are for the mover."""
         actions = self._encoder._ids[np.arange(self.n), choice]
         rewards, dones = np.empty(self.n, np.float32), np.empty(self.n, np.int8)
-        _step(self.states, actions, rewards, dones)
+        _step(self.states, actions, rewards, dones, self.early)
         return rewards, dones

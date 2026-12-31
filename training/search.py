@@ -24,6 +24,7 @@ from training.selfplay import Encoder, advance, results
 
 CHUNK = 1024
 SCREEN_WORLDS = 4
+HOPE = 0.1  # results this far apart in the quick look make a Tactics card e times as likely
 
 
 @njit(parallel=True, cache=True)
@@ -63,6 +64,7 @@ class Settings:
     tau: float = 0.1  # trust in the search: smaller follows its values, larger the policy
     floor: float = 0.02  # ignore actions the policy gives less than this probability
     screened: int = 0  # more candidates, picked by a quick look at every other action
+    tactics: int = 0  # more again, only Tactics cards, mostly those that looked best
     wild: int = 0  # and more again, picked at random
     limit: float = np.inf  # most that the policy's preference may count, in units of logit
 
@@ -122,15 +124,19 @@ class Searcher:
         """Packed log-probabilities (not normalised) after searching each position in ``b``."""
         rank = _rank(logp, b)
         keep = (rank < self.cfg.candidates) & ((rank == 0) | (np.exp(logp) > self.cfg.floor))
-        if self.cfg.screened:
+        if self.cfg.screened or self.cfg.tactics:
             # The policy has blind spots, such as Traitor, that it would never put forward itself.
             rest = np.flatnonzero(~keep)
+            ids = b.ids[b.row, np.arange(len(b.row)) - b.offset[b.row]]
             if len(rest):
-                at = b.row[rest]
                 hope = np.full(len(logp), -np.inf)
-                ids = b.ids[at, rest - b.offset[at]]
-                hope[rest] = self.values(roots, at, ids, worlds=SCREEN_WORLDS, depth=0)
+                hope[rest] = self.values(roots, b.row[rest], ids[rest], SCREEN_WORLDS, 0)
                 keep |= (_rank(hope, b) < self.cfg.screened) & np.isfinite(hope)
+                if self.cfg.tactics:
+                    # Luck plays a part, because the critic may share the policy's blind spots.
+                    luck = hope / HOPE + self.rng.gumbel(size=len(hope))
+                    luck[keep | (ids < e.A_TACTIC) | (ids >= e.A_PLACE)] = -np.inf
+                    keep |= (_rank(luck, b) < self.cfg.tactics) & np.isfinite(luck)
         if self.cfg.wild:
             luck = np.where(keep, -np.inf, self.rng.random(len(logp)))
             keep |= (_rank(luck, b) < self.cfg.wild) & np.isfinite(luck)

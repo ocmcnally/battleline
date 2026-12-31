@@ -189,6 +189,8 @@ def parse():
     add("--entropy", type=float, default=0.005)
     add("--candidates", type=int, default=4)
     add("--screened", type=int, default=4, help="extra candidates found by a quick look at all")
+    add("--tactics", type=int, default=2, help="extra candidates that play a Tactics card")
+    add("--early", type=float, default=0.3, help="share of games that start with Tactics in hand")
     add("--wild", type=int, default=1, help="extra candidates picked at random")
     add("--limit", type=float, default=6, help="most the policy's preference counts, in logits")
     add("--worlds", type=int, default=8)
@@ -246,13 +248,14 @@ def main():
         args.tau,
         args.floor,
         args.screened,
+        args.tactics,
         args.wild,
         args.limit,
     )
     searcher = Searcher(play["actor"], play["critic"], settings, args.seed)
     replay, held_out = Replay(args.replay), Replay(8192)
     encoder = Encoder(max(args.imitate, 2048))
-    env = VectorEnv(args.games, args.seed)
+    env = VectorEnv(args.games, args.seed, args.early)
     log = (args.out / "log.jsonl").open("a")
 
     def note(row):
