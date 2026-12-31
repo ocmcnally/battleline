@@ -154,6 +154,31 @@ export interface Replay {
   events: GameEvent[];
 }
 
+/** Something that tells one move from another. The player is the one who moved. */
+export type Why =
+  | { kind: "wins"; how: "row" | "five" }
+  /** Seeing the card on the table is what proves another Flag. */
+  | { kind: "proves"; flag: number; card: CardId }
+  /** No unseen Troop card beats the player's finished side; they hold the cards that would. */
+  | { kind: "safe"; flag: number; formation: string; held: CardId[] }
+  /** The Flag can be claimed next turn; `card` is set if seeing it there is what makes it so. */
+  | { kind: "prepares"; flag: number; cards: CardId[]; card?: CardId }
+  | { kind: "beatable"; flag: number; formation: string; cards: CardId[]; chance: number }
+  /** Chance that the opponent can claim next turn, here and after the other move. */
+  | { kind: "exposed"; flag: number; chance: number; instead: number }
+  | { kind: "weakens"; flag: number; best: string; was: string }
+  | { kind: "reopens" | "gives_up"; flag: number }
+  /** How often the player won the Flag when both moves were played on, here and after the other. */
+  | { kind: "wins_flag"; flag: number; chance: number; instead: number };
+
+export interface Option {
+  steps: Omit<GameEvent, "by">[];
+  loss: number;
+  played: boolean;
+  /** The strongest is compared with the move played, or the runner-up; all others with the strongest. */
+  why: Why[];
+}
+
 /** How good one decision was, going by what its player could see. */
 export interface Verdict {
   turn: number;
@@ -168,7 +193,7 @@ export interface Verdict {
   /** Of winning after the strongest option, going by what the player could see. */
   chance: number | null;
   /** The strongest first. Empty if there was no choice between actions. */
-  options: { steps: Omit<GameEvent, "by">[]; loss: number; played: boolean }[];
+  options: Option[];
 }
 
 /** What one drawn card was worth to its player next to the average card, in chance of winning. */

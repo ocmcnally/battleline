@@ -1,13 +1,14 @@
 import { useState } from "react";
-import type { Verdict } from "../protocol";
+import type { Side, Verdict } from "../protocol";
 import { GradeMark, gradeOfOption, percent } from "./grades";
 import { describeTurn } from "./story";
+import { Why } from "./Why";
 
 const KEY = "battleline.lines";
 const MOST = 8;
 
 /** The strongest options at each decision in a turn, best first, with the chance of winning after each. */
-export function Lines({ verdicts }: { verdicts: Verdict[] }) {
+export function Lines({ verdicts, names }: { verdicts: Verdict[]; names: Record<Side, string> }) {
   const [count, setCount] = useState(() => Number(localStorage.getItem(KEY) ?? 3));
   const choices = verdicts.filter((v) => v.options.length > 1);
   return (
@@ -27,24 +28,42 @@ export function Lines({ verdicts }: { verdicts: Verdict[] }) {
         <output>{count}</output>
       </label>
       {count > 0 && choices.length === 0 && <p>{verdicts.length > 0 ? "There was no choice to make." : "Choose a turn to see them."}</p>}
-      {count > 0 && choices.map((v) => {
-        // The one played is always listed, however far down it was.
-        const shown = v.options.filter((o, i) => i < count || o.played);
+      {count > 0 && choices.map((v) => <Choice key={v.event} verdict={v} count={count} names={names} />)}
+    </section>
+  );
+}
+
+/** One decision. A move with something to say for or against it opens when clicked. */
+function Choice({ verdict: v, count, names }: { verdict: Verdict; count: number; names: Record<Side, string> }) {
+  const [open, setOpen] = useState<number | null>(null);
+  return (
+    <ol>
+      {v.options.map((o, i) => {
+        if (i >= count && !o.played) return null; // the one played is listed however far down it was
+        const move = (
+          <>
+            <b>{percent(Math.max(0, v.chance! - o.loss))}</b>
+            <GradeMark grade={gradeOfOption(o, v)} />
+            <span>
+              {describeTurn(o.steps, true)}
+              {o.played && <em> (played)</em>}
+            </span>
+          </>
+        );
         return (
-          <ol key={v.event}>
-            {shown.map((o, i) => (
-              <li key={i} className={o.played ? "played" : ""}>
-                <b>{percent(Math.max(0, v.chance! - o.loss))}</b>
-                <GradeMark grade={gradeOfOption(o, v)} />
-                <span>
-                  {describeTurn(o.steps, true)}
-                  {o.played && <em> (played)</em>}
-                </span>
-              </li>
-            ))}
-          </ol>
+          <li key={i} className={o.played ? "played" : ""}>
+            {o.why.length === 0 ? (
+              <div className="move">{move}</div>
+            ) : (
+              <button type="button" className="move" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>
+                {move}
+                <svg className="more" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" /></svg>
+              </button>
+            )}
+            {open === i && <p><Why facts={o.why} by={v.by} names={names} /></p>}
+          </li>
         );
       })}
-    </section>
+    </ol>
   );
 }

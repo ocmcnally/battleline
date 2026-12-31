@@ -12,7 +12,7 @@ Three questions are kept apart:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -20,6 +20,7 @@ from .. import engine as e
 from .._jit import njit
 from ..cards import N_CARDS
 from ..game import describe_action
+from . import explain
 from . import features as ft
 from .net import Observation, PolicyNet
 from .rollout import pack, play_one, workspace
@@ -29,6 +30,8 @@ from .search import DEPTH, UNDECIDED, ValueNet, determinize, outcome
 GRADES = ((0.20, "blunder"), (0.10, "mistake"), (0.02, "loose"), (0.01, "fine"), (0.005, "good"))
 BEST = "best"
 ONLY = 0.10  # what every other action must give away for one to be the only move
+
+EXPLAIN = 0.05  # when this much hangs on a choice, it is played out to explain it
 
 CANDIDATES = 8  # alternatives considered, the network's favourites
 # Candidates are tried in this many imagined deals a round, for so many rounds. Those two standard
@@ -117,6 +120,7 @@ class Option:
     steps: list[dict]  # described: a card, where it goes if it is lifted first, any Flags won
     loss: float
     played: bool
+    why: list[dict] = field(default_factory=list)  # what sets it apart: see ``explain.compare``
 
 
 @dataclass(frozen=True)
@@ -218,7 +222,7 @@ class Analyst:
             best = int(o.ids[top[lead]])
             losses = dict(zip(o.ids[top].tolist(), behind.tolist(), strict=True))
             if best == action and not claims:
-                options = self._options(claimed, losses, action)
+                options = self._options(claimed, losses, action, rng)
                 return Verdict(BEST, 0.0, [], action, chance, options)
 
         # Compare on new deals: the ones used for choosing flatter whatever was chosen.
@@ -233,10 +237,10 @@ class Analyst:
         if loss < max(error, GRADES[-1][0]):  # too little to be sure of
             loss = 0.0
         grade = next((name for least, name in GRADES if loss >= least), BEST)
-        better = claims + self._line(claimed, best) if loss else []
+        better = claims + self._line(claimed, best)[0] if loss else []
         if claims or best < 0:  # not a choice between actions
             return Verdict(grade, loss, better, best)
-        options = self._options(claimed, losses | {action: loss}, action)
+        options = self._options(claimed, losses | {action: loss}, action, rng)
         return Verdict(grade, loss, better, best, chance, options)
 
     def _pick(self, state, ids, logits, tried, rng) -> tuple[int, np.ndarray, float]:
@@ -260,14 +264,43 @@ class Analyst:
         behind = np.maximum(np.nanmean(won[best] - won, axis=1), 0.0)
         return best, behind, float(np.nanmean(won[best]))
 
-    def _options(self, state, losses: dict[int, float], action: int) -> tuple[Option, ...]:
-        ranked = sorted(losses, key=lambda a: (losses[a], a != action))
-        return tuple(Option(self._line(state, a), losses[a], a == action) for a in ranked)
+    def _options(self, state, losses: dict[int, float], action: int, rng) -> tuple[Option, ...]:
+        """All that was tried, the strongest first, each explained next to its rival.
 
-    def _line(self, state, action) -> list[dict]:
-        """``action`` described, with where a lifted card would go and the Flags it wins."""
+        The strongest is held against the action played, or else the runner-up, and all others
+        against the strongest. If much hangs on that first pair, both are played out as well.
+        """
+        ranked = sorted(losses, key=lambda a: (losses[a], a != action))
+        lines = {a: self._line(state, a) for a in ranked}
+        best, *others = ranked
+        # Draws leave the table as it was, so there is nothing to tell them apart by.
+        if state.phase != e.PLAY or not others:
+            return tuple(Option(lines[a][0], losses[a], a == action) for a in ranked)
+        was = explain.survey(state, state.turn)
+        moves = {}
+        for a in ranked:
+            after = lines[a][1]
+            moves[a] = explain.Move(a, after, losses[a], explain.survey(after, state.turn))
+        rival = action if action != best else others[0]
+        counts = {}
+        if self.depth and losses[rival] >= (EXPLAIN if rival == action else ONLY):
+            luck = rng.random((explain.DEALS, N_CARDS))
+            ends = [explain.play_out(self.net, state, a, luck) for a in (best, rival)]
+            counts = {best: ends, rival: ends[::-1]}
+        options = []
+        for a in ranked:
+            against = moves[rival if a == best else best]
+            why = explain.compare(state, was, moves[a], against, counts.get(a))
+            options.append(Option(lines[a][0], losses[a], a == action, why))
+        return tuple(options)
+
+    def _line(self, state, action) -> tuple[list[dict], np.void]:
+        """``action`` described, with where a lifted card would go and the Flags it wins.
+
+        Also returns the table afterwards.
+        """
         if action < 0:
-            return []
+            return [], state
         steps = [describe_action(state, action)]
         s = _copy(state)
         e.apply(s, action)
@@ -280,4 +313,4 @@ class Analyst:
         if s.phase != e.OVER:
             ft.auto_claim(s)
         won = np.flatnonzero((s.claimed != state.claimed) & (s.claimed == state.turn))
-        return steps + [{"kind": "claim", "flag": int(f)} for f in won]
+        return steps + [{"kind": "claim", "flag": int(f)} for f in won], s

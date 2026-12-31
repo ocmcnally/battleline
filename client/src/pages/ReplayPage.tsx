@@ -6,6 +6,7 @@ import { byTurn, ReviewPanel, type Tab } from "../game/ReviewPanel";
 import { describeTurn, marksOf, tacticIn, turnsOf } from "../game/story";
 import { Score } from "../game/Score";
 import { Table } from "../game/Table";
+import { Why } from "../game/Why";
 import { useReview } from "../game/useReview";
 import { Dialog } from "../lib/Dialog";
 import { useApi } from "../lib/api";
@@ -93,7 +94,7 @@ export function ReplayPage({ roomId }: { roomId: string }) {
           <p>
             {turn ? <><b>{at}.</b> {turn[0].by === "me" ? "You" : names.opp} {describeTurn(turn)}.</> : "The deal."}
           </p>
-          <Verdicts verdicts={verdicts} draws={draws} events={replay.events} />
+          <Verdicts verdicts={verdicts} draws={draws} events={replay.events} names={names} />
         </div>
         <div className="scrubber">
           <button type="button" className="button quiet" onClick={() => step(-1)} disabled={at === 0}>Previous</button>
@@ -131,28 +132,33 @@ const PARTS = ["Play", "Draw", "Put back"] as const;
 const partOf = (e: GameEvent) => (e.kind === "draw" || e.kind === "end" ? "Draw" : e.kind === "return" ? "Put back" : "Play");
 
 /** How good each part of a turn was, and how lucky the cards it drew. */
-function Verdicts({ verdicts, draws, events }: { verdicts: Verdict[]; draws: Draw[]; events: GameEvent[] }) {
+function Verdicts({
+  verdicts, draws, events, names,
+}: { verdicts: Verdict[]; draws: Draw[]; events: GameEvent[]; names: Replay["names"] }) {
   return PARTS.map((part) => {
     const judged = verdicts.filter((v) => partOf(events[v.event]) === part);
     const drawn = part === "Draw" ? draws : [];
     if (judged.length + drawn.length === 0) return null;
     return (
       <p key={part}>
-        <b>{part}:</b> {judged.length > 0 && <Judgement verdicts={judged} />} {drawn.length > 0 && <Fortune draws={drawn} />}
+        <b>{part}:</b> {judged.length > 0 && <Judgement verdicts={judged} names={names} />} {drawn.length > 0 && <Fortune draws={drawn} />}
       </p>
     );
   });
 }
 
-function Judgement({ verdicts }: { verdicts: Verdict[] }): ReactNode {
+function Judgement({ verdicts, names }: { verdicts: Verdict[]; names: Replay["names"] }): ReactNode {
   const worst = verdicts.reduce((a, b) => (b.loss > a.loss ? b : a));
   const loss = verdicts.reduce((sum, v) => sum + v.loss, 0);
   const grade = gradeOf(verdicts);
+  // Why the stronger move is stronger, or why there was no other.
+  const why = isFlaw(loss) || grade === "only" ? (worst.options[0]?.why ?? []) : [];
   return (
     <>
       <GradeMark grade={grade} /> {GRADE_NAMES[grade]}
       {loss > 0 && <>, {percent(loss)} given away</>}.
       {worst.better.length > 0 && <> Stronger: {describeTurn(worst.better, true)}.</>}
+      {why.length > 0 && <> <Why facts={why} by={worst.by} names={names} /></>}
     </>
   );
 }
@@ -198,6 +204,11 @@ function Explanation({ onClose }: { onClose: () => void }) {
         <b>Luck</b> compares each card drawn with the average of every card that could have come. It
         evens out over many games. The luck in a game adds up: 10% in your favor turns an even
         game into one you win 60% of the time.
+      </p>
+      <p>
+        <b>The reasons</b> given for a move are what sets it apart from the one played, or from the
+        strongest. What can be claimed or beaten is worked out from the rules and the cards its player
+        could see. How often a Flag is won is counted over games the computer played on from there.
       </p>
       <p>
         These are estimates, usually good to about half a percent. The analysis can also miss a plan

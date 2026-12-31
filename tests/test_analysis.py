@@ -119,6 +119,7 @@ def test_options_are_ranked_and_agree_with_the_verdict():
         assert losses == sorted(losses)
         assert losses[0] == 0
         assert [o.loss for o in verdict.options if o.played] == [verdict.loss]
+        assert all(len(o.why) <= 2 for o in verdict.options)
         assert 0 <= verdict.chance <= 1
     assert judged > 2
 
@@ -157,7 +158,7 @@ def test_a_suggestion_names_the_flags_it_wins():
         for action in np.flatnonzero(mask[: e.A_TACTIC]):
             t = s.copy()
             e.apply(t, int(action))
-            named = [step["flag"] for step in analyst()._line(s, int(action))[1:]]
+            named = [step["flag"] for step in analyst()._line(s, int(action))[0][1:]]
             if t.phase == e.OVER:
                 continue
             legal = np.zeros(e.N_ACTIONS, np.int8)
