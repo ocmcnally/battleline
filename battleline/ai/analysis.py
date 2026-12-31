@@ -27,7 +27,7 @@ from .rollout import pack, play_one, workspace
 from .search import DEPTH, UNDECIDED, ValueNet, determinize, outcome
 
 # The least a move must give away, in chance of winning, to earn each grade.
-GRADES = ((0.20, "blunder"), (0.10, "mistake"), (0.02, "loose"), (0.01, "fine"), (0.005, "good"))
+GRADES = ((0.20, "blunder"), (0.05, "mistake"), (0.02, "loose"), (0.01, "fine"), (0.005, "good"))
 BEST = "best"
 ONLY = 0.10  # what every other action must give away for one to be the only move
 
@@ -140,7 +140,7 @@ class Verdict:
 
     @property
     def only(self) -> bool:
-        """Whether this was the best action and all others tried were mistakes or worse."""
+        """Whether this was the best action and all others tried gave away a lot."""
         others = [o.loss for o in self.options if not o.played]
         return self.grade == BEST and bool(others) and min(others) >= ONLY
 
