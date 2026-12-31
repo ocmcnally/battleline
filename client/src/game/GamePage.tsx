@@ -126,6 +126,7 @@ function Game({ room, connected, error, send }: GameProps) {
           {revealed ? "Hide their hand" : "Show their hand"}
         </button>
       )}
+      {over && <a className="text-button" href={`#/replay/${room.room}`}>Review</a>}
       {over ? (
         <a className="text-button" href="#/">Leave</a>
       ) : (
@@ -376,7 +377,7 @@ function Result({
         <button type="button" className="button" disabled={rematch.me} onClick={() => send({ type: "rematch" })}>
           {rematch.me ? `Waiting for ${names.opp}…` : rematch.opp ? "Accept rematch" : "Play again"}
         </button>
-        <button type="button" className="button quiet" onClick={() => go(`/replay/${room.room}`)}>Replay</button>
+        <button type="button" className="button quiet" onClick={() => go(`/replay/${room.room}`)}>Review the game</button>
         <button type="button" className="button quiet" onClick={onClose}>Look at the table</button>
       </div>
     </Dialog>

@@ -212,15 +212,27 @@ async def history(room_id: str, user: CurrentUser) -> dict:
     return await asyncio.to_thread(room.history, seat)
 
 
-@app.get("/api/rooms/{room_id}/replay")
-async def replay(room_id: str, user: CurrentUser) -> dict:
+def finished_room(room_id: str, user: User) -> tuple[Room, int]:
     room = find_room(room_id)
     seat = room.seat_of(user.id)
     if seat is None:
         raise HTTPException(403, "You did not play in that game.")
     if room.status != "over":
         raise HTTPException(409, "Replays open when the game is over.")
+    return room, seat
+
+
+@app.get("/api/rooms/{room_id}/replay")
+async def replay(room_id: str, user: CurrentUser) -> dict:
+    room, seat = finished_room(room_id, user)
     return await asyncio.to_thread(room.replay, seat)
+
+
+@app.get("/api/rooms/{room_id}/review")
+async def review(room_id: str, user: CurrentUser) -> dict:
+    """Ask again until ``progress`` reaches 1."""
+    room, seat = finished_room(room_id, user)
+    return room.review(seat)
 
 
 class BadMessage(Exception):

@@ -19,8 +19,14 @@ export function latestTurn(events: GameEvent[], by: Side): GameEvent[] {
 
 const flag = (index: number | undefined) => `Flag ${index! + 1}`;
 
-/** What happened in one turn, as a sentence without its subject: "played X at Flag 3, drew…". */
-export function describeTurn(turn: GameEvent[]): ReactNode {
+type Step = Omit<GameEvent, "by">;
+
+/**
+ * One turn as a sentence without its subject: "played X at Flag 3 and drew Y", or as advice,
+ * "play X at Flag 3".
+ */
+export function describeTurn(turn: Step[], advice = false): ReactNode {
+  const verb = (past: string, plain: string) => (advice ? plain : past);
   const parts: ReactNode[] = [];
   for (let i = 0; i < turn.length; i++) {
     const e = turn[i];
@@ -29,49 +35,49 @@ export function describeTurn(turn: GameEvent[]): ReactNode {
     const next = turn[i + 1];
     switch (e.kind) {
       case "play":
-        parts.push(<>played {card} at {flag(e.flag)}</>);
+        parts.push(<>{verb("played", "play")} {card} at {flag(e.flag)}</>);
         break;
       case "redeploy":
       case "traitor": {
         const moved = next?.kind === "place" ? <> to {flag(next.flag)}</> : null;
         const discarded = next?.kind === "discard";
         if (moved || discarded) i++;
-        const verb = e.kind === "traitor" ? "take" : discarded ? "discard" : "move";
+        const purpose = e.kind === "traitor" ? "take" : discarded ? "discard" : "move";
         parts.push(
-          <>used <b>{cardName(e.kind)}</b> to {verb} {target} from {flag(e.flag)}{moved}</>,
+          <>{verb("used", "use")} <b>{cardName(e.kind)}</b> to {purpose} {target} from {flag(e.flag)}{moved}</>,
         );
         break;
       }
       case "place":
-        parts.push(<>placed {card} at {flag(e.flag)}</>);
+        parts.push(<>{verb("placed", "place")} {card} at {flag(e.flag)}</>);
         break;
       case "discard":
-        parts.push(<>discarded {card}</>);
+        parts.push(<>{verb("discarded", "discard")} {card}</>);
         break;
       case "deserter":
-        parts.push(<>used <b>Deserter</b> to discard {target} from {flag(e.flag)}</>);
+        parts.push(<>{verb("used", "use")} <b>Deserter</b> to discard {target} from {flag(e.flag)}</>);
         break;
       case "scout": {
-        const drawn: GameEvent[] = [];
+        const drawn: Step[] = [];
         while (turn[i + 1]?.kind === "draw" && drawn.length < 3) drawn.push(turn[++i]);
-        parts.push(<>sent the <b>Scout</b>{drawn.length > 0 && <> for {listCards(drawn)}</>}</>);
+        parts.push(<>{verb("sent", "send")} the <b>Scout</b>{drawn.length > 0 && <> for {listCards(drawn)}</>}</>);
         break;
       }
       case "claim":
-        parts.push(<b>claimed {flag(e.flag)}</b>);
+        parts.push(<b>{verb("claimed", "claim")} {flag(e.flag)}</b>);
         break;
       case "draw":
       case "return": {
         const run = [e];
         while (turn[i + 1]?.kind === e.kind) run.push(turn[++i]);
-        parts.push(<>{e.kind === "draw" ? "drew" : "put back"} {listCards(run)}</>);
+        parts.push(<>{e.kind === "draw" ? verb("drew", "draw") : "put back"} {listCards(run)}</>);
         break;
       }
       case "pass":
-        parts.push("passed");
+        parts.push(verb("passed", "pass"));
         break;
       case "end":
-        parts.push("drew nothing");
+        parts.push(verb("drew nothing", "end the turn"));
         break;
       case "resign":
         parts.push("resigned");
@@ -88,7 +94,7 @@ export function describeTurn(turn: GameEvent[]): ReactNode {
 }
 
 /** Cards by name when we may see them, otherwise how many came from each deck. */
-function listCards(events: GameEvent[]): ReactNode {
+function listCards(events: Step[]): ReactNode {
   if (events.every((e) => e.card)) {
     return join(events.map((e) => <CardToken card={e.card!} />));
   }
