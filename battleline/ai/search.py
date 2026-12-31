@@ -20,10 +20,12 @@ from .net import PolicyNet, _relu
 from .rollout import dot, pack, play_one, workspace
 
 UNDECIDED = 2.0
+SECONDS = 0.8  # the longest a search may think, give or take one imagined world
 
 # Playing on makes search much stronger but needs compiled code. Without numba the value network
-# judges the position straight after the action.
-DEPTH, WORLDS = (12, 32) if JIT else (0, 16)
+# judges the position straight after the action. That is a rougher answer, so it gets less say
+# (TAU) and only decisions the policy is unsure about are searched (FLOOR).
+DEPTH, WORLDS, TAU, FLOOR = (12, 32, 0.01, 0.0) if JIT else (0, 16, 0.03, 0.02)
 
 
 @njit(cache=True)
@@ -138,7 +140,7 @@ class Search:
     """
 
     def __init__(self, value: ValueNet, policy: PolicyNet, *, candidates=4, worlds=WORLDS,
-                 depth=DEPTH, tau=0.03, floor=0.02, seconds=0.8, seed=None):  # fmt: skip
+                 depth=DEPTH, tau=TAU, floor=FLOOR, seconds=SECONDS, seed=None):  # fmt: skip
         self.value, self.net = value, pack(policy.w)
         self.candidates, self.worlds, self.depth = candidates, worlds, depth
         self.tau, self.floor, self.seconds = tau, floor, seconds
