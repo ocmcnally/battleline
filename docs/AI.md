@@ -164,23 +164,22 @@ those were missed. It takes about a second of processor time per game.
 - **Calibration**, 4,010 positions from 720 games of Veteran against itself: positions given 7% were
   won 8% of the time, 32% won 30%, 50% won 49%, 69% won 70% and 92% won 90%.
 - **Grades against the truth**, 48 games between bots. The graded move and the suggested one were
-  played out to the end 200 times on new deals, without the critic. "Fine" then meant 2 to 5 points and
-  "loose" 5 to 10, "mistake" 10 to 20:
+  played out to the end 200 times on new deals, without the critic:
 
   | Grade | Moves | Loss shown | Loss when played out |
   | --- | --- | --- | --- |
-  | Good (half of them) | 123 | 1.1% | 1.0% ± 0.4 |
-  | Fine (half of them) | 111 | 3.2% | 3.4% ± 0.4 |
-  | Loose | 66 | 6.7% | 7.2% ± 0.6 |
-  | Mistake | 26 | 13.1% | 14.4% ± 1.2 |
-  | Blunder | 22 | 40.9% | 42.1% ± 5.5 |
+  | Good (half of them) | 59 | 0.7% | 1.3% ± 0.5 |
+  | Fine (half of them) | 96 | 1.5% | 1.7% ± 0.4 |
+  | Loose | 253 | 3.1% | 2.9% ± 0.3 |
+  | Mistake | 117 | 8.7% | 9.3% ± 0.6 |
+  | Blunder | 18 | 35.3% | 36.8% ± 4.6 |
 
   The same network plays these games out, so this shows that the numbers are consistent, not that
-  the network's idea of good play is right. A single small loss can still be wrong: 44% of the "good"
+  the network's idea of good play is right. A single small loss can still be wrong: 36% of the "good"
   moves showed no loss when played out, though 200 games are too few to settle one move.
-- **Repeatability**: a second analysis with other imagined deals gave the same grade 96% of the time.
-- **Players**, the same 48 games: per turn Recruit gave away 2.1% on average, Veteran 1.4% and General
-  0.2%. The summary compares a player with these. General is flattered, as it chooses its moves in much
+- **Repeatability**: a second analysis with other imagined deals gave the same grade 92% of the time.
+- **Players**, the same 48 games: per turn Recruit gave away 2.3% on average, Veteran 1.7% and General
+  0.1%. The summary compares a player with these. General is flattered, as it chooses its moves in much
   the same way.
 - **Luck**, 720 games of Veteran against itself: each point of luck was worth 0.94 points of winning.
   Players more than 40 points lucky won 84% of their games, those more than 40 unlucky 9%.

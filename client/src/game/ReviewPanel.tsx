@@ -9,7 +9,7 @@ export type Tab = "summary" | "moves";
 type Names = Record<Side, string>;
 
 /** Percent of winning chance given away per turn, on average, in games between the bots: see `training/check_analysis.py`. */
-const TYPICAL = { General: 0.2, Veteran: 1.4, Recruit: 2.1 };
+const TYPICAL = { General: 0.1, Veteran: 1.7, Recruit: 2.3 };
 
 /** Everything a turn gave away. */
 interface TurnVerdict {
