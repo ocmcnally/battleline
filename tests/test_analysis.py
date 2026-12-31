@@ -1,0 +1,74 @@
+import numpy as np
+
+from battleline import Game
+from battleline import engine as e
+from battleline.ai.analysis import shuffle_decks
+from battleline.ai.bot import analyst
+from battleline.cards import N_CARDS
+from tests.test_search import positions, shuffle_hidden
+
+
+def test_grades_ignore_what_the_player_could_not_see():
+    rng = np.random.default_rng(3)
+    mask = np.zeros(e.N_ACTIONS, np.int8)
+    judged = 0
+    for s in positions(12, seed=5):
+        e.legal_mask(s, mask)
+        action = int(rng.choice(np.flatnonzero(mask)))
+        verdict = analyst().judge(s, action, seed=1)
+        assert analyst().judge(shuffle_hidden(s, int(s.turn), rng), action, seed=1) == verdict
+        judged += verdict is not None
+    assert judged > 5
+
+
+def test_face_up_deals_only_reorder_the_unseen_part_of_the_decks():
+    rng = np.random.default_rng(0)
+    for s in positions(30, seed=2):
+        t = s.copy()
+        shuffle_decks(t, rng.random(N_CARDS))
+        for d in range(2):
+            n = int(s.deck_n[d])
+            free = n - int(s.known_top[:, d].max())
+            assert sorted(t.deck[d, :free]) == sorted(s.deck[d, :free])
+            assert (t.deck[d, free:] == s.deck[d, free:]).all()
+        t.deck[:] = s.deck
+        assert t.tobytes() == s.tobytes()
+
+
+def test_both_players_chances_add_up_to_one():
+    for s in positions(6, seed=9):
+        assert abs(analyst().chance(s, 0) + analyst().chance(s, 1) - 1) < 1e-9
+
+
+def test_a_finished_game_is_certain():
+    game = Game()
+    game.forfeit(0)
+    assert analyst().chance(game.state, 0) == 0
+    assert analyst().chance(game.state, 1) == 1
+
+
+def test_drawing_instead_of_claiming_the_winning_flag_is_a_blunder():
+    game = Game(order=list(range(N_CARDS)))
+    s = game.state
+    s.claimed[[0, 1]] = 0
+    s.claimed[[5, 6]] = 1
+    for player, flag, cards in ((0, 2, [57, 58, 59]), (1, 7, [47, 48, 49])):  # both unbeatable
+        s.side[player, flag, :3] = cards
+        s.side_n[player, flag] = 3
+        s.last_card[flag] = player
+    s.phase, s.turn = e.DRAW, 0
+    hands = [1, 12, 23, 34, 45, 50], [0, 11, 22, 33, 44, 51, 6]
+    s.hand[:] = 0
+    s.hand[0, hands[0]] = s.hand[1, hands[1]] = 1
+    s.hand_n[:] = 6, 7
+    used = {*hands[0], *hands[1], 57, 58, 59, 47, 48, 49}
+    rest = [card for card in range(60) if card not in used]
+    s.deck[0] = -1
+    s.deck[0, : len(rest)] = rest
+    s.deck_n[0] = len(rest)
+
+    verdict = analyst().judge(s, e.A_DECK)  # the opponent claims Flag 8 next and wins
+    assert verdict.grade == "blunder"
+    assert verdict.loss == 1
+    assert verdict.better == [{"kind": "claim", "flag": 2}]
+    assert analyst().judge(s, e.A_CLAIM + 2) is None

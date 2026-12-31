@@ -1,0 +1,160 @@
+"""How good was that move? Chances of winning, and a grade for every decision in a game.
+
+Two questions are kept apart:
+
+* ``chance``: who is winning, with both hands face up? Only the order of the decks is unknown.
+* ``judge``: how much did a move give away, going by what its player could see? The hidden cards
+  are imagined afresh many times, as in ``search.py``, so nobody is blamed for bad luck.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from .. import engine as e
+from .._jit import njit
+from ..cards import N_CARDS
+from ..game import describe_action
+from . import features as ft
+from .net import Observation, PolicyNet
+from .rollout import pack, play_one, workspace
+from .search import DEPTH, UNDECIDED, ValueNet, determinize, outcome
+
+# The least a move must give away, in chance of winning, to earn each grade.
+GRADES = ((0.20, "blunder"), (0.10, "mistake"), (0.05, "loose"), (0.02, "fine"))
+BEST = "best"
+
+CANDIDATES = 8  # alternatives considered, the network's favourites
+SCREEN, COMPARE, OPEN_HANDS = (24, 96, 48) if DEPTH else (12, 24, 12)  # imagined deals
+TAU = 0.03  # how far the network's own preference counts when picking the best alternative
+
+
+@njit(cache=True)
+def shuffle_decks(s, luck):
+    """Reorder, in place, the part of each deck that neither player has seen."""
+    for d in range(2):
+        for i in range(s.deck_n[d] - max(s.known_top[0, d], s.known_top[1, d]) - 1, 0, -1):
+            j = int(luck[s.deck[d, i]] * (i + 1))
+            a, b = s.deck[d, i], s.deck[d, j]
+            s.deck[d, i], s.deck[d, j] = b, a
+
+
+@njit(cache=True, nogil=True)
+def _imagine(net, depth, root, face_up, action, luck, state, room, g, flags, result, mover):
+    """Play ``action`` (-1 for none) in one imagined game per row of ``luck``.
+
+    Fills in the result for the player to move at ``root``, or UNDECIDED together with both
+    players' views, the one to move first, for the critic.
+    """
+    me = root.turn
+    for w in range(len(luck)):
+        state[0] = root
+        s = state[0]
+        if face_up:
+            shuffle_decks(s, luck[w])
+        else:
+            determinize(s, me, luck[w])
+        if action >= 0:
+            e.apply(s, action)
+        ft.auto_claim(s)
+        if depth:
+            play_one(net, state, 0, depth, room)
+        mover[w] = s.turn
+        result[w] = UNDECIDED
+        if s.phase == e.OVER:
+            result[w] = outcome(s, me)
+            continue
+        for p in range(2):
+            ft.observe(s, s.turn if p == 0 else 1 - s.turn, g[p, w], flags[p, w])
+
+
+def _copy(state):
+    s = e.new_states(1)
+    s[0] = state
+    return s[0]
+
+
+@dataclass(frozen=True)
+class Verdict:
+    grade: str
+    loss: float  # chance of winning given away, 0 to 1
+    better: list[dict]  # what would have been stronger, as described actions; empty if nothing
+    best: int  # that action's number; -1 if claiming was all there was to do
+
+
+class Analyst:
+    """Safe to share between threads."""
+
+    def __init__(self, policy: PolicyNet, value: ValueNet, *, depth: int = DEPTH):
+        self.policy, self.value, self.net, self.depth = policy, value, pack(policy.w), depth
+
+    def _results(self, state, action, luck, *, face_up=False):
+        """Chance of winning for the player to move, in each imagined deal."""
+        n, me = len(luck), state.turn
+        g = np.zeros((2, n, ft.N_GLOBAL), np.float32)
+        flags = np.zeros((2, n, e.N_FLAGS, ft.N_FLAG), np.float32)
+        result, mover = np.empty(n), np.empty(n, np.int64)
+        _imagine(
+            self.net, self.depth, state, face_up, int(action), luck,
+            e.new_states(1), workspace(), g, flags, result, mover,
+        )  # fmt: skip
+        judged = np.where(mover == me, 1.0, -1.0) * self.value(g, flags)
+        return 0.5 + 0.5 * np.where(result == UNDECIDED, judged, result)
+
+    def chance(self, state, player: int, seed: int = 0) -> float:
+        """How likely ``player`` is to win from here, with both hands known."""
+        if state.phase == e.OVER:
+            return 0.5 + 0.5 * outcome(state, player)
+        luck = np.random.default_rng(seed).random((OPEN_HANDS, N_CARDS))
+        mine = float(self._results(state, -1, luck, face_up=True).mean())
+        return mine if state.turn == player else 1 - mine
+
+    def judge(self, state, action: int, seed: int = 0) -> Verdict | None:
+        """Grade ``action``. None if there was nothing to decide."""
+        if e.A_CLAIM <= action < e.A_END:
+            return None
+        rng = np.random.default_rng(seed)
+        claimed = _copy(state)
+        ft.auto_claim(claimed)  # the alternative always claims first
+        claims = [
+            {"kind": "claim", "flag": f}
+            for f in range(e.N_FLAGS)
+            if claimed.claimed[f] != state.claimed[f]
+        ]
+        best = -1  # claiming can end the turn, or the game
+        if claimed.phase != e.OVER and claimed.turn == state.turn:
+            o = Observation().update(claimed)
+            if len(o.ids) < 2 and not claims:
+                return None
+            logits = self.policy.logits(o.globals, o.flags, o.act, o.act_flag, o.act_card)
+            top = np.argsort(-logits, kind="stable")[:CANDIDATES]
+            luck = rng.random((SCREEN, N_CARDS))
+            chances = np.array([self._results(claimed, a, luck).mean() for a in o.ids[top]])
+            best = int(o.ids[top[np.argmax(2 * chances + TAU * logits[top])]])
+            if best == action and not claims:
+                return Verdict(BEST, 0.0, [], action)
+
+        # Compare on new deals: the ones used for choosing flatter whatever was chosen.
+        luck = rng.random((COMPARE, N_CARDS))
+        gap = self._results(claimed if best >= 0 else state, best, luck)
+        gap -= self._results(state, action, luck)
+        loss = max(0.0, float(gap.mean()))
+        sure = gap.mean() - gap.std() / len(gap) ** 0.5  # leave the benefit of the doubt
+        grade = next((name for least, name in GRADES if sure >= least), BEST)
+        better = [] if grade == BEST else claims + self._line(claimed, best)
+        return Verdict(grade, loss, better, best)
+
+    def _line(self, state, action) -> list[dict]:
+        """``action`` described, together with where a lifted card would go."""
+        if action < 0:
+            return []
+        steps = [describe_action(state, action)]
+        s = _copy(state)
+        e.apply(s, action)
+        if s.phase in (e.REDEPLOY_TO, e.TRAITOR_TO):
+            o = Observation().update(s)
+            logits = self.policy.logits(o.globals, o.flags, o.act, o.act_flag, o.act_card)
+            steps.append(describe_action(s, int(o.ids[np.argmax(logits)])))
+        return steps

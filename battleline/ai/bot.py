@@ -10,6 +10,7 @@ import numpy as np
 from ..cards import N_CARDS
 from ..engine import A_CLAIM, OVER
 from ..game import Game
+from .analysis import Analyst
 from .heuristic import HeuristicPolicy
 from .net import Observation, PolicyNet
 from .search import DEPTH, Search, ValueNet
@@ -33,6 +34,12 @@ def _policy(kind: str):
 @functools.cache
 def _value():
     return ValueNet.load(VALUE_WEIGHTS) if VALUE_WEIGHTS.exists() else None
+
+
+@functools.cache
+def analyst() -> Analyst:
+    """Judges positions and moves with the same networks that General plays with."""
+    return Analyst(_policy("network"), _value())
 
 
 class Bot:
@@ -73,7 +80,7 @@ class Bot:
 
 
 def warm_up() -> None:
-    """Compile everything a bot needs, which takes most of a minute the first time.
+    """Compile all that bots and the analysis need, which takes about a minute the first time.
 
     Run ``python -m battleline.ai.bot`` once after installing, so that no player waits for it.
     Later processes load the compiled code from disk. Does nothing useful without numba.
@@ -83,6 +90,7 @@ def warm_up() -> None:
     for turn in range(12):
         actions = [bot.choose(game) for bot in bots]
         game.play(game.turn, actions[turn % len(bots)])
+    analyst().chance(game.state, 0)
 
 
 if __name__ == "__main__":
