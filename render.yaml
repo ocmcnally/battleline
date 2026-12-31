@@ -1,0 +1,17 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: battleline
+    runtime: docker
+    plan: standard # 1 processor and 2 GB; see "Put it online" in the README
+    region: virginia
+    healthCheckPath: /
+    # A deploy restarts the server, which ends every game being played. So deploy by hand.
+    autoDeployTrigger: "off"
+    envVars:
+      - key: DATA_FILE
+        value: /data/battleline.sqlite3
+    disk: # ratings and finished games against the computer
+      name: data
+      mountPath: /data
+      sizeGB: 1

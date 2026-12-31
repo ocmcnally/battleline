@@ -1,0 +1,9 @@
+*
+!client
+!battleline
+!server
+!requirements-server.txt
+client/node_modules
+client/dist
+**/.env*
+**/__pycache__
