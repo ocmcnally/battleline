@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { CardFace, cardName } from "../game/cards";
-import { Bars, change, Columns, exact, Fact, plain, share } from "../game/charts";
+import { Bars, change, Columns, exact, Fact, plain, share, showMargin } from "../game/charts";
 import { Pennant } from "../game/Table";
 import data from "../statistics.json";
 import type { CardId } from "../protocol";
@@ -55,7 +55,8 @@ function Art({ cards }: { cards: CardId[] }) {
 const count = (n: number) => n.toLocaleString("en-US");
 
 export function Statistics() {
-  const used = new Map(data.tactics_used.map((t) => [t.id, t.value]));
+  const pairs = (data.tactics.length * (data.tactics.length - 1)) / 2;
+  const drawn = (list: { n: number }[]) => count(list.reduce((sum, t) => sum + t.n, 0));
   const flags = [4, 3, 2, 1, 0, 1, 2, 3, 4].map((d, i) => ({ ...find(data.flags, d), flag: i + 1 }));
   const tie = find(data.decided, "tie");
   const [short, , long] = data.turns_spread;
@@ -75,14 +76,20 @@ export function Statistics() {
 
       <Section title="Tactics cards, best first">
         <p>
-          How much drawing a card changes the chance of winning, compared with an average Troop card
-          at that moment. Cards with the same rank are too close to call.
+          Which card you draw is chance, so this compares how the games ended for whoever drew each
+          card. The number on the right is how much more often they won than with an average Tactics
+          card, leaving out what the position already promised.
+        </p>
+        <p>
+          Few of these differences are clear: only {data.tactics_clear_pairs} of the {pairs} pairs of
+          cards are further apart than chance explains. Cards with the same rank are too close to
+          call.
         </p>
         <Bars
           name="Worth of each Tactics card"
           format={change}
           rows={data.tactics.map((t) => ({
-            ...t, label: cardName(t.id), art: <Art cards={[t.id]} />, note: `${share(used.get(t.id)!)} get played`,
+            ...t, label: cardName(t.id), art: <Art cards={[t.id]} />, note: `Won ${share(t.won.value)} ${showMargin(t.won, share)}`,
           }))}
         />
         <ul className="facts">
@@ -107,6 +114,11 @@ export function Statistics() {
           }))}
         />
         <h3>What an average Tactics card is worth next to an average Troop card</h3>
+        <p>
+          This probably undervalues Tactics cards. General chooses its deck, so results can't compare
+          the two fairly. These numbers come from its network playing on without looking ahead, and
+          then it misses good moves with cards like Redeploy and Traitor.
+        </p>
         <Bars
           name="Average Tactics card against average Troop card"
           format={change}
@@ -140,8 +152,8 @@ export function Statistics() {
 
       <Section title="Troop cards">
         <p>
-          How much drawing each value changes the chance of winning, compared with the average Troop
-          card.
+          How much more often whoever drew each value won, compared with the average Troop card. This
+          is measured by results, like the Tactics cards.
         </p>
         <Columns
           title="Worth of each value" unit="Value" format={change} labels
@@ -152,7 +164,8 @@ export function Statistics() {
       <Section title="Flags">
         <p>
           What the first Flag of the game is worth: how much better the chance of winning is with it
-          than with your opponent having it.
+          than with your opponent having it. This is from quick games, in which General didn't look
+          ahead.
         </p>
         <Columns
           title="Worth of each Flag" unit="Flag" format={share} labels
@@ -165,7 +178,8 @@ export function Statistics() {
       <Section title="The first move">
         <p>
           All first moves with {count(source.openings)} opening hands, played out to the end. Each is
-          compared with the average move that hand could make.
+          compared with the average move that hand could make. General didn't look ahead in these
+          games either, and it played too few full games to check differences this small.
         </p>
         <h3>By Flag</h3>
         <Bars name="First move by Flag" format={change} rows={data.opening.flag.map((r) => ({ ...r, label: FLAGS[r.id] }))} />
@@ -179,7 +193,10 @@ export function Statistics() {
       </Section>
 
       <Section title="Opening hands">
-        <p>How much a hand changes the chance of winning, compared with the average hand.</p>
+        <p>
+          How much a hand changes the chance of winning, compared with the average hand. General's
+          network judged the hands without playing them.
+        </p>
         <Bars
           name="Opening hands"
           format={change}
@@ -217,10 +234,15 @@ export function Statistics() {
 
       <Section title="How these were measured">
         <p>
-          The worth of a card isn't how often its player won, since players who are losing play
-          different cards. Instead, General's own network judged {count(source.draws)} draws, once for
-          every card that could have come. Some of them were also played out to the end, to correct
-          the network where it is wrong.
+          Cards are compared by {drawn(data.tactics)} draws from the Tactics deck and{" "}
+          {drawn(data.troops)} from the Troop deck. How often a card's player wins after playing it
+          would mislead, since players who are losing play different cards. To leave less to chance,
+          the chance of winning before the draw and the luck of later draws are taken off each result.
+        </p>
+        <p>
+          Where results can't answer, General's network did: Troop or Tactics, the worth of each Flag,
+          first moves, opening hands and going first. Without looking ahead it plays worse than
+          General, so trust those numbers less.
         </p>
         <p>
           The true number is within the margin of error 19 times out of 20. That covers chance only:

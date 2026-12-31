@@ -6,15 +6,17 @@ Run it again after the network changes. It works in three steps:
 
 1. Play. This takes nearly all the time, so games are kept in ``runs/statistics/`` and a second run
    with the same bot only adds what is missing. Interrupting it loses nothing.
-2. Measure every game with the critic, which sees both hands. For "how good is this card?" it judges
-   the same position once for every card that could have come. That is fair to cards that tend to be
-   played by whoever is losing anyway, which counting wins is not. The critic is a few points off
-   about some cards, so a few positions a game are also played out to the end, once for every card,
-   and what that shows on average is added to its estimate: see ``Sums.corrected``.
+2. Measure every game. Cards are compared by results: which card comes off a deck is chance, so
+   "how did whoever drew it do?" is fair to every card, and "how did whoever played it do?" is not.
+   See ``by_result``. Which deck to draw from is General's choice, so results can't compare the
+   decks. There the critic, which sees both hands, judges the same position once for every card
+   that could have come, and a few positions a game are played out to the end by the network alone
+   to correct it: see ``Sums.corrected``. The network plays some Tactics cards badly, so this
+   probably undervalues them.
 3. Add up, with a standard error for every number, and write ``client/src/statistics.json``.
 
 A standard error treats each game as one observation, since what happens within a game hangs
-together. Rankings count only differences of more than two standard errors: see ``ranks``.
+together. Rankings count only differences of more than two standard errors: see ``rank``.
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ from battleline.ai import bot as ai
 from battleline.ai import features as ft
 from battleline.ai.analysis import Analyst, _draw_each
 from battleline.ai.search import UNDECIDED, outcome
-from battleline.cards import ALEXANDER, DARIUS, FOG, MUD, N_CARDS, N_TROOPS, SCOUT, TACTICS
+from battleline.cards import ALEXANDER, DARIUS, FOG, MUD, N_CARDS, N_TROOPS, TACTICS
 from battleline.formations import CATEGORY_NAMES, PHALANX, WEDGE, strength
 from battleline.game import Game
 
@@ -219,8 +221,7 @@ def measure(record: dict) -> dict:
     leads = []  # and how many Flags they were ahead by
     drawn_luck = 0.0
     first_claim = None
-    tactics: set[int] = set()  # drawn, and played
-    used: set[int] = set()
+    drawn = []  # cards that came by chance, with what could be told before
     checks = []  # positions to play out, a few of which are chosen at random
 
     for action in record["actions"]:
@@ -231,11 +232,16 @@ def measure(record: dict) -> dict:
             leads.append(game.flags_won(0) - game.flags_won(1))
 
         if e.A_DECK <= action < e.A_RETURN:
-            drawn = int(s.deck[action - e.A_DECK, s.deck_n[action - e.A_DECK] - 1])
+            deck = action - e.A_DECK
+            card = int(s.deck[deck, s.deck_n[deck] - 1])
             luck = ai.analyst().luck(s, action)
             drawn_luck += luck if me == 0 else -luck
-            if drawn >= N_TROOPS:
-                tactics.add(drawn)
+            # Scout's own draws are left out, since those cards may go back, and so are cards that
+            # Scout put back, which didn't come by chance.
+            if s.phase == e.DRAW and not s.known_top[:, deck].any():
+                cards, after = after_each_draw(s, deck)
+                left = np.bincount(_kind(cards), minlength=10)
+                drawn.append((deck, me, int(_kind(card)), left, float(after.mean()), drawn_luck))
             if s.phase == e.DRAW and min(s.deck_n) > 0 and not s.known_top.any():
                 _measure_draw(t, s, action, turn)
                 checks.append(copy(s))
@@ -248,69 +254,72 @@ def measure(record: dict) -> dict:
             if turn <= 3:
                 for d in range(5):
                     t.add("early_flag", d, value=abs(flag - 4) == d)
-        elif action < e.A_PLACE:
-            used.add(_tactic_played(action))
         game.play(me, action)
 
-    for card in tactics:
-        t.add("tactic_used", TACTICS[card - N_TROOPS], value=card in used)
     for i in rng.integers(len(checks), size=PLAYED_OUT if checks else 0):
         _play_out_draw(t, checks[i], len(checks) / PLAYED_OUT, rng)
     _measure_end(t, game, path, leads, first_claim)
+    won = 0.5 if game.winner is None else float(game.winner == 0)
     return {
         "tally": dict(t.rows),
-        "won": 0.5 if game.winner is None else float(game.winner == 0),
+        "drawn": [
+            _drawn_result(*d, won=won if d[1] == 0 else 1 - won, total_luck=drawn_luck)
+            for d in drawn
+        ],
+        "won": won,
         "luck": drawn_luck,
         "start": path[0],
     }
 
 
+def _kind(card):
+    """Which of the ten Tactics cards, or which of the ten Troop values, counting from 0."""
+    return np.where(np.asarray(card) < N_TROOPS, card % 10, card - N_TROOPS)
+
+
+def _drawn_result(deck, player, kind, left, before, luck_so_far, *, won, total_luck) -> dict:
+    """One draw and how the game ended for its player.
+
+    ``surprise`` is the result less the chance before the draw and the luck of all later draws.
+    Neither depends on the card that came, whatever the critic thinks of it, so taking them off
+    favours no card. It only removes noise.
+    """
+    later = total_luck - luck_so_far
+    surprise = won - before - (later if player == 0 else -later)
+    return {"deck": deck, "kind": kind, "left": left, "won": won, "surprise": surprise}
+
+
 def _measure_draw(t, s, action, turn):
-    """Compare every card that could have come, from both decks, in this one position."""
-    _compare(t, "critic", s, *_judged(s))
+    """Compare the two decks in this one position, and note which one was chosen."""
+    _add_gap(t, "critic", s, _judged_gap(s))
     took = action == e.A_DECK + 1
     t.add("took_tactic", "turn", min(turn, 20), value=took)
     t.add("took_tactic", "all", value=took)
     t.add("took_tactic", "held", min(int(s.hand[s.turn, N_TROOPS:].sum()), 3), value=took)
 
 
-def _judged(s):
-    """Chances after each draw according to the critic: by Troop value, and by Tactics card."""
-    cards, troop = after_each_draw(s, 0)
-    tactics, tactic = after_each_draw(s, 1)
-    by_value = {
-        v + 1: (troop[cards % 10 == v].mean(), int((cards % 10 == v).sum()))
-        for v in range(10)
-        if (cards % 10 == v).any()
-    }
-    return by_value, dict(zip(tactics.tolist(), tactic, strict=True))
+def _judged_gap(s) -> float:
+    """The average Tactics card against the average Troop card here, according to the critic."""
+    return after_each_draw(s, 1)[1].mean() - after_each_draw(s, 0)[1].mean()
 
 
-def _compare(t, how, s, by_value, by_tactic, weight=1.0):
-    """Every card against the average Troop card that could have come."""
-    usual = np.average([c for c, _ in by_value.values()], weights=[n for _, n in by_value.values()])
-    for v, (chance, _) in by_value.items():
-        t.add(how, "troop", v, value=chance - usual, weight=weight)
-    for card, chance in by_tactic.items():
-        t.add(how, "tactic", TACTICS[card - N_TROOPS], value=chance - usual, weight=weight)
-    gap = np.mean(list(by_tactic.values())) - usual
-    turn = int(s.ply) // 2 + 1
-    for key in ("deck/all", f"deck_stage/{stage(turn)}"):
+def _add_gap(t, how, s, gap, weight=1.0):
+    for key in ("deck/all", f"deck_stage/{stage(int(s.ply) // 2 + 1)}"):
         t.add(how, key, value=gap, weight=weight)
 
 
 def _play_out_draw(t, s, weight, rng):
     """The same comparison by playing on to the end, next to what the critic says here."""
     luck, me = rng.random((PLAYOUTS, N_CARDS)), int(s.turn)
-    judged, by_tactic = _judged(s)
     left = s.deck[0, : s.deck_n[0]]
-    by_value = {}
-    for v, (_, n) in judged.items():
-        card = int(rng.choice(left[left % 10 == v - 1]))
-        by_value[v] = played_out(with_draw(s, card), me, luck), n
-    played = {card: played_out(with_draw(s, card), me, luck) for card in by_tactic}
-    _compare(t, "played", s, by_value, played, weight)
-    _compare(t, "critic_there", s, judged, by_tactic, weight)
+    troops, counts = [], []
+    for v in np.unique(left % 10):
+        same = left[left % 10 == v]
+        troops.append(played_out(with_draw(s, int(rng.choice(same))), me, luck))
+        counts.append(len(same))
+    tactics = [played_out(with_draw(s, int(c)), me, luck) for c in s.deck[1, : s.deck_n[1]]]
+    _add_gap(t, "played", s, np.mean(tactics) - np.average(troops, weights=counts), weight)
+    _add_gap(t, "critic_there", s, _judged_gap(s), weight)
 
 
 def _measure_first_flag(t, s, rng):
@@ -324,13 +333,6 @@ def _measure_first_flag(t, s, rng):
         t.add("flag_worth", abs(f - 4), value=swing[f])
         truth = played_out(mine[f], me, luck) - played_out(theirs[f], me, luck)
         t.add("flag_played", abs(f - 4), value=truth)
-
-
-def _tactic_played(action: int) -> int:
-    if action < e.A_SCOUT:
-        return N_TROOPS + (action - e.A_TACTIC) // e.N_FLAGS
-    kinds = [e.A_REDEPLOY, e.A_DESERTER, e.A_TRAITOR]
-    return SCOUT + int(np.searchsorted(kinds, action, "right"))
 
 
 def _measure_end(t, game, path, leads, first_claim):
@@ -511,21 +513,66 @@ class Sums:
     def list(self, group: str, names, **extra) -> list[dict]:
         return [{"id": n} | self.get(group, n) for n in names]
 
-    def ranked(self, group: str, names, corrected=False) -> list[dict]:
-        """Best first. A rank is one more than how many are clearly better, so some share one."""
-        rows = self.corrected(group, names) if corrected else self.list(group, names)
-        rows.sort(key=lambda r: -r["value"])
-        find = self._corrected if corrected else self._parts
-        parts = {n: find(f"{group}/{n}") for n in names}
-        rank = 1
-        for row in rows:
-            mean, pull = parts[row["id"]]
-            clearly_better = sum(
-                bool(other - mean > 2 * ((theirs - pull) ** 2).sum() ** 0.5)
-                for other, theirs in parts.values()
-            )
-            row["rank"] = rank = max(rank, 1 + clearly_better)
-        return rows
+    def ranked(self, group: str, names) -> list[dict]:
+        return rank(self.list(group, names), [self._parts(f"{group}/{n}") for n in names])
+
+
+def clearly_better(a, b) -> bool:
+    """Whether average ``a`` beats ``b`` by more than two standard errors of their difference."""
+    return bool(a[0] - b[0] > 2 * ((a[1] - b[1]) ** 2).sum() ** 0.5)
+
+
+def rank(rows: list[dict], parts: list[tuple]) -> list[dict]:
+    """Best first. A rank is one more than how many are clearly better, so some share one.
+
+    ``parts`` has the average behind each row and how far each game pulls it.
+    """
+    place, ranked = 1, []
+    for i in sorted(range(len(rows)), key=lambda i: -parts[i][0]):
+        place = max(place, 1 + sum(clearly_better(other, parts[i]) for other in parts))
+        ranked.append(rows[i] | {"rank": place})
+    return ranked
+
+
+def by_result(parts: list[dict], deck: int, names) -> dict:
+    """What drawing each card of a deck was worth next to the deck's average card, by results.
+
+    Every card still in the deck was equally likely to come. So each draw compares the card that
+    came with the others that could have, and least squares puts these comparisons together.
+    """
+    rows = [(g, d) for g, part in enumerate(parts) for d in part["drawn"] if d["deck"] == deck]
+    game = np.array([g for g, _ in rows])
+    came = np.eye(len(names))[[d["kind"] for _, d in rows]]
+    left = np.array([d["left"] for _, d in rows], float)
+    won, surprise = (np.array([d[k] for _, d in rows]) for k in ("won", "surprise"))
+
+    def pulls(per_draw):
+        total = np.zeros((len(parts), len(names)))
+        np.add.at(total, game, per_draw)
+        return total
+
+    against = came - left / left.sum(1, keepdims=True)
+    # Only differences between cards can be told, so one direction is zero but for rounding.
+    inverse = np.linalg.pinv(against.T @ against, rcond=1e-9, hermitian=True)
+    solve = (np.eye(len(names)) - 1 / len(names)) @ inverse
+    worth = solve @ against.T @ surprise
+    pull = pulls(against * (surprise - against @ worth)[:, None]) @ solve.T
+
+    n = came.sum(0)
+    share = came.T @ won / n
+    share_pull = pulls(came * (won[:, None] - share)) / n
+
+    def row(value, pull, n):
+        error = float((pull**2).sum() ** 0.5)
+        return {"value": round(float(value), 5), "error": round(error, 5), "n": int(n)}
+
+    found = [(worth[i], pull[:, i]) for i in range(len(names))]
+    cards = [
+        {"id": name} | row(*found[i], n[i]) | {"won": row(share[i], share_pull[:, i], n[i])}
+        for i, name in enumerate(names)
+    ]
+    apart = sum(clearly_better(a, b) for a in found for b in found)
+    return {"cards": rank(cards, found), "clear_pairs": apart}
 
 
 def plain(values) -> dict:
@@ -540,6 +587,7 @@ def plain(values) -> dict:
 def summarize(parts: list[dict], deals: list[tuple], openings: list[dict]) -> dict:
     s, o = Sums(parts), Sums(openings)
     values, kinds = range(1, 11), CATEGORY_NAMES[:0:-1]
+    tactics = by_result(parts, 1, TACTICS)
     won = np.array([p["won"] for p in parts])
     luck = np.array([p["luck"] for p in parts])
     start = np.array([p["start"] for p in parts])
@@ -567,11 +615,11 @@ def summarize(parts: list[dict], deals: list[tuple], openings: list[dict]) -> di
     clear = won != 0.5
 
     return {
-        "tactics": s.ranked("tactic", TACTICS, corrected=True),
-        "tactics_used": s.list("tactic_used", TACTICS),
+        "tactics": tactics["cards"],
+        "tactics_clear_pairs": tactics["clear_pairs"],
         "leader_in_wedge": s.get("leader_in_wedge"),
         "cover_wins": s.list("cover_wins", ("fog", "mud")),
-        "troops": s.ranked("troop", values, corrected=True),
+        "troops": by_result(parts, 0, values)["cards"],
         "decks": {
             "took": s.get("took_tactic/all"),
             "took_by_turn": s.list("took_tactic/turn", range(1, 21)),
@@ -618,8 +666,7 @@ def summarize(parts: list[dict], deals: list[tuple], openings: list[dict]) -> di
         },
         # The critic by itself, to see how far playing on moved it
         "critic": {
-            "tactics": s.list("critic/tactic", TACTICS),
-            "troops": s.list("critic/troop", values),
+            "gap": s.get("critic/deck/all"),
             "flags": s.list("flag_worth", range(5)),
         },
     }

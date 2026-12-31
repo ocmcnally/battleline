@@ -207,16 +207,30 @@ earlier version from `client/src/pages/Statistics.tsx`.
 Playing takes hours. The games are kept in `runs/statistics/`, so that an interrupted run carries on
 where it stopped, and a change to what is measured needs no new games.
 
-- **What a card is worth** is not how often its player won, since players who are losing play different
-  cards. Instead, every draw is judged once for each card that could have come, with both hands
-  known. The critic does this for every draw. It is up to 2.5 points off about some Tactics cards (Fog
-  7.5 instead of 5.0), so two draws a game are also played out to the end for every card, and the
-  average difference is added. `critic` in the file holds the uncorrected numbers.
+- **What a card is worth** is measured by results. Which card comes off a deck is chance, so "how did
+  whoever drew it do?" is fair to every card; "how did whoever played it do?" is not. Each draw
+  compares the card that came with the others still in the deck, and the chance before the draw and
+  the luck of later draws are taken off the result, which removes noise and favours no card. Left out
+  are cards that Scout had put back, which don't come by chance, and those drawn with Scout, which may
+  go back.
+- **The network's opinion of cards is not used.** Without looking ahead it misses good moves with
+  Redeploy and Traitor. Checked against the results, and next to the average card of the same deck,
+  its Tactics numbers were within the error, but it made the difference between good and bad Troop
+  cards too small.
+- **Tactics against Troop cards** can't be measured by results, since General chooses the deck. The
+  critic judges every card that could have come, two draws a game are also played out to the end by the
+  network alone, and the average difference is added. This probably undervalues Tactics cards. A real
+  check would play on with full search from the same position after either draw; an error of 1.5
+  points needs some 1,600 pairs, about three hours.
+- **Flags** are also played out by the network alone. General's results after its 5,278 claims fit the
+  critic's chances to within 2 points at every distance from the middle. That supports the outer
+  Flags being worth least, but can't confirm the order of the others.
 - **Going first and first moves** are played out to the end by the network alone, which is quick
   enough for the many games that such small differences need. General's own games, with the luck of
   the draw taken off each result, say 46.8% ± 2.9 for going first, next to 47.8% ± 0.7.
 - **Opening hands** are judged by the critic. Playing 20,000 of them out gave the same: the best tenth
-  won 13.2 points more than average, and the critic had said 13.1.
+  won 13.2 points more than average, and the critic had said 13.1. In General's 800 games good
+  hands mattered slightly more than that, 1.3 ± 0.4 times as much, which is within the error.
 - **Ranks**: cards share a rank unless one is better by more than two standard errors.
 
 All this describes General against General. Another player may get more, or less, out of a card.
