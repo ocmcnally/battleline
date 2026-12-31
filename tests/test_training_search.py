@@ -111,3 +111,15 @@ def test_screening_finds_moves_the_policy_would_never_suggest():
     assert np.array_equal(plain, prior)
     changed = np.add.reduceat(screened != prior, b.offset)
     assert np.all(changed[b.count > 4] >= 3) and np.all(changed <= 4)
+
+
+def test_a_certain_policy_can_still_be_corrected():
+    states = stack([s for s in positions(60) if s.phase == e.PLAY][:20])
+    b = Encoder(len(states)).encode(states)
+    prior = np.full(len(b.act), -60.0, np.float32)
+    prior[b.offset] = 0.0
+    settings = Settings(1, 2, 0, 0.1, 0.0, wild=2, limit=6)
+    target = Searcher(*networks(), settings, 0).improve(states, b, prior)
+    tried = target > -40
+    assert np.all(np.add.reduceat(tried, b.offset)[b.count > 3] == 3)  # the favourite and two more
+    assert np.all(target[tried] > -30) and np.all(target[~tried] == -60)

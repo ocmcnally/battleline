@@ -63,6 +63,8 @@ class Settings:
     tau: float = 0.1  # trust in the search: smaller follows its values, larger the policy
     floor: float = 0.02  # ignore actions the policy gives less than this probability
     screened: int = 0  # more candidates, picked by a quick look at every other action
+    wild: int = 0  # and more again, picked at random
+    limit: float = np.inf  # most that the policy's preference may count, in units of logit
 
 
 def _rank(score, b):
@@ -129,6 +131,9 @@ class Searcher:
                 ids = b.ids[at, rest - b.offset[at]]
                 hope[rest] = self.values(roots, at, ids, worlds=SCREEN_WORLDS, depth=0)
                 keep |= (_rank(hope, b) < self.cfg.screened) & np.isfinite(hope)
+        if self.cfg.wild:
+            luck = np.where(keep, -np.inf, self.rng.random(len(logp)))
+            keep |= (_rank(luck, b) < self.cfg.wild) & np.isfinite(luck)
         contested = np.bincount(b.row[keep], minlength=len(b.turn)) > 1
         keep &= contested[b.row]
         c = np.flatnonzero(keep)
@@ -139,7 +144,9 @@ class Searcher:
             # Actions that were not searched are treated as no better than the policy's average.
             total = np.bincount(which, np.exp(logp[c]) * q, len(b.turn))
             base = total / np.maximum(np.bincount(which, np.exp(logp[c]), len(b.turn)), 1e-9)
-            out[c] += (q - base[which]) / self.cfg.tau
+            # The policy can be all but certain and wrong, and could then hardly be corrected.
+            least = np.maximum.reduceat(logp, b.offset)[which] - self.cfg.limit
+            out[c] = np.maximum(logp[c], least) + (q - base[which]) / self.cfg.tau
         return out
 
 

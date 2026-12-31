@@ -189,6 +189,8 @@ def parse():
     add("--entropy", type=float, default=0.005)
     add("--candidates", type=int, default=4)
     add("--screened", type=int, default=4, help="extra candidates found by a quick look at all")
+    add("--wild", type=int, default=1, help="extra candidates picked at random")
+    add("--limit", type=float, default=6, help="most the policy's preference counts, in logits")
     add("--worlds", type=int, default=8)
     add("--depth", type=int, default=8, help="decisions played out per world")
     add("--floor", type=float, default=0.0, help="least probability searched")
@@ -238,7 +240,14 @@ def main():
         if critic.flag1.bias.shape == first["critic"]["flag1.bias"].shape:
             critic.load_state_dict(first["critic"])
     settings = Settings(
-        args.candidates, args.worlds, args.depth, args.tau, args.floor, screened=args.screened
+        args.candidates,
+        args.worlds,
+        args.depth,
+        args.tau,
+        args.floor,
+        args.screened,
+        args.wild,
+        args.limit,
     )
     searcher = Searcher(play["actor"], play["critic"], settings, args.seed)
     replay, held_out = Replay(args.replay), Replay(8192)
