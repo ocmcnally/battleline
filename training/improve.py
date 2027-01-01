@@ -1,6 +1,6 @@
 """Expert iteration: teach the networks what search finds.
 
-    python -m training.improve runs/mine/checkpoint.pt --minutes 120 --out runs/improved
+    python -m training.improve runs/mine/checkpoint.pt --iterations 300 --out runs/improved
 
 Both seats are played by the current network. Two things are learned from each game:
 
@@ -11,7 +11,8 @@ Both seats are played by the current network. Two things are learned from each g
   they are kept in a replay buffer and used several times.
 
 Strength is judged with search switched on, because that is how the strongest bot plays.
-Interrupted runs continue with ``--resume``.
+Interrupted runs continue with ``--resume``. Progress is counted in iterations and not in time, so
+a run may also be paused, or share the computer, without learning any less.
 """
 
 from __future__ import annotations
@@ -173,7 +174,7 @@ def parse():
     parser = argparse.ArgumentParser(description=__doc__)
     add = parser.add_argument
     add("start", type=Path, help="a checkpoint.pt; also the opponent that progress is judged by")
-    add("--minutes", type=float, default=120)
+    add("--iterations", type=int, default=300)
     add("--games", type=int, default=1024, help="games played in parallel")
     add("--steps", type=int, default=32, help="decisions per game per update")
     add("--share", type=float, default=0.2, help="share of decisions that are searched")
@@ -199,7 +200,8 @@ def parse():
     add("--tau", type=float, default=0.1)
     add("--critic-width", type=int, default=1, help="multiplies the critic's layers")
     add("--critic-only", action="store_true", help="leave the policy as it is")
-    add("--eval-every", type=float, default=15, help="minutes")
+    add("--eval-every", type=int, default=50, help="iterations")
+    add("--save-every", type=int, default=10, help="iterations")
     add("--eval-games", type=int, default=600)
     add("--threads", type=int, default=4)
     add("--device", default="mps" if torch.backends.mps.is_available() else "cpu")
@@ -218,8 +220,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     first = torch.load(args.start, weights_only=True, map_location="cpu")
     # The fixed opponent, and the search both sides use when strength is measured.
-    judge = Settings(4, 8, 6, 0.01, 0.0)  # the best trust for the network of ``training.train``
-    gentler = Settings(4, 8, 6, 0.03, 0.0)  # and for these less certain ones
+    judge = Settings(4, 8, 6, 0.01, 0.0, screened=4, limit=3.0)  # a lighter General
     old = Searcher(Actor(), Critic.fitting(first["critic"]), judge, 1)
     old.actor.load_state_dict(first["actor"])
 
@@ -229,11 +230,11 @@ def main():
     actor, critic = live["actor"], live["critic"]
     groups = [{"params": actor.parameters()}, {"params": critic.parameters()}]
     optimizer = torch.optim.Adam(groups, lr=args.lr, eps=1e-5)
-    spent = iteration = 0
+    iteration = 0
     if args.resume:
         saved = torch.load(args.out / "checkpoint.pt", weights_only=True, map_location=args.device)
         optimizer.load_state_dict(saved["optimizer"])
-        spent, iteration = saved["minutes"], saved["iteration"]
+        iteration = saved["iteration"]
         args.seed += iteration
         actor.load_state_dict(saved["actor"])
         critic.load_state_dict(saved["critic"])
@@ -263,23 +264,22 @@ def main():
         log.write(json.dumps(row) + "\n")
         log.flush()
 
-    begin = time.time()
-    next_eval = spent + args.eval_every
+    started_at = iteration
     while True:
         for name in live:
             play[name].load_state_dict(live[name].state_dict())
-        minutes = spent + (time.time() - begin) / 60
-        left = max(0.0, 1 - minutes / args.minutes)
-        if minutes >= next_eval or left == 0:
+        left = max(0.0, 1 - iteration / args.iterations)
+        fresh = iteration > started_at
+        if fresh and (iteration % args.save_every == 0 or left == 0):
+            state = {k: v.state_dict() for k, v in {**live, "optimizer": optimizer}.items()}
+            torch.save(state | {"iteration": iteration}, args.out / "checkpoint.tmp")
+            (args.out / "checkpoint.tmp").rename(args.out / "checkpoint.pt")
+        if fresh and (iteration % args.eval_every == 0 or left == 0):
             export(actor, args.out / f"policy-{iteration:05d}.npz")
             export(critic, args.out / f"value-{iteration:05d}.npz")
-            state = {k: v.state_dict() for k, v in {**live, "optimizer": optimizer}.items()}
-            state |= {"minutes": minutes, "iteration": iteration}
-            torch.save(state, args.out / "checkpoint.tmp")
-            (args.out / "checkpoint.tmp").rename(args.out / "checkpoint.pt")
             me, them = NetPlayer(play["actor"]), NetPlayer(old.actor)
-            mine = Searcher(play["actor"], play["critic"], gentler, 2)
-            row = {"minutes": round(minutes, 1), "iteration": iteration}
+            mine = Searcher(play["actor"], play["critic"], judge, 2)
+            row = {"iteration": iteration}
             for name, a, b, games in (
                 ("searching", SearchPlayer(mine), SearchPlayer(old), args.eval_games),
                 ("alone", me, them, 2000),
@@ -290,7 +290,6 @@ def main():
                 if r.unfinished:
                     row[f"{name}_unfinished"] = r.unfinished
             note(row)
-            next_eval = minutes + args.eval_every
         if left == 0:
             break
         for group, scale in zip(optimizer.param_groups, (1.0, args.critic_lr), strict=True):
@@ -304,7 +303,7 @@ def main():
         )  # fmt: skip
         iteration += 1
         if iteration % 10 == 0:
-            row = {"minutes": round(minutes, 1), "iteration": iteration}
+            row = {"iteration": iteration}
             row |= zip(
                 ("kl", "entropy", "value_loss", "copy"), (round(x, 4) for x in stats), strict=True
             )
