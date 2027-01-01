@@ -8,9 +8,12 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from battleline import IllegalAction  # noqa: E402
-from server import auth, config, main, ratings, rooms  # noqa: E402
+from battleline import Game, IllegalAction  # noqa: E402
+from battleline.ai.bot import Bot  # noqa: E402
+from battleline.cards import N_CARDS  # noqa: E402
+from server import auth, config, main, ratings, review, rooms  # noqa: E402
 from server.auth import User  # noqa: E402
+from server.review import Review  # noqa: E402
 
 ANN = {"Authorization": "Bearer guest:" + "a" * 32, "X-Guest-Name": "Ann"}
 BOB = {"Authorization": "Bearer guest:" + "b" * 32, "X-Guest-Name": "Bob"}
@@ -150,17 +153,63 @@ def test_a_finished_game_can_be_reviewed(api):
             pass
     assert api.get(url, headers=BOB).status_code == 403
     deadline = time.monotonic() + 120
-    while (review := api.get(url, headers=ANN).json())["progress"] < 1:
+    while (found := api.get(url, headers=ANN).json())["progress"] < 1:
         assert time.monotonic() < deadline
         time.sleep(0.05)
     frames = api.get(f"/api/rooms/{room}/replay", headers=ANN).json()["frames"]
-    assert len(review["chances"]) == len(frames)
-    assert review["chances"][-1] == 0  # resigned
-    assert any(move["by"] == "me" for move in review["moves"])
-    assert abs(review["deal_luck"]) < 0.5
+    assert len(found["chances"]) == len(frames)
+    assert found["chances"][-1] == 0  # resigned
+    assert any(move["by"] == "me" for move in found["moves"])
+    assert abs(found["deal_luck"]) < 0.5
     events = api.get(f"/api/rooms/{room}/replay", headers=ANN).json()["events"]
     drawn = [i for i, event in enumerate(events) if event["kind"] == "draw"]
-    assert [draw["event"] for draw in review["draws"]] == drawn
+    assert [draw["event"] for draw in found["draws"]] == drawn
+
+
+def finish(job):
+    deadline = time.monotonic() + 120
+    while (seen := job.seen_by(0))["progress"] < 1:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    return seen
+
+
+def test_analysis_as_a_game_is_played_matches_analysis_afterwards():
+    game, bot = Game(order=list(range(N_CARDS))), Bot("recruit", seed=1)
+    during = Review(game)
+    for turn in range(10):
+        game.play(game.turn, bot.choose(game))
+        during.follow()
+        if turn == 5:
+            assert len(finish(during)["moves"]) > 1  # it does not wait for the end
+    game.forfeit(game.turn)
+    during.follow()
+    during.follow()  # nothing new
+    assert finish(during) == finish(Review(game))
+    assert during.seen_by(0)["chances"][-1] in (0, 1)
+
+
+def test_the_best_draw_is_worth_what_the_card_played_was():
+    game, bot = Game(order=list(range(N_CARDS))), Bot("recruit", seed=2)
+    while len(game.actions) < 12:
+        game.play(game.turn, bot.choose(game))
+    moves = finish(Review(game))["moves"]
+    pairs = [(a, b) for a, b in itertools.pairwise(moves) if a["turn"] == b["turn"]]
+    assert len(pairs) > 3
+    for play, draw in pairs:
+        assert draw["chance"] == pytest.approx(play["chance"] - play["loss"], abs=0.0011)
+
+
+def test_analysis_stands_still_while_a_bot_thinks(monkeypatch):
+    monkeypatch.setattr(review, "STAND_STILL", 60)
+    game, bot = Game(order=list(range(N_CARDS))), Bot("recruit", seed=1)
+    with review.bot_thinking():
+        with review.bot_thinking():
+            game.play(0, bot.choose(game))
+            under_way = Review(game)
+        time.sleep(0.3)
+        assert under_way.seen_by(0)["moves"] == []
+    assert finish(under_way)["moves"]
 
 
 def run_room(terms, scenario):

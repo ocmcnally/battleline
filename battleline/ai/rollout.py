@@ -13,6 +13,7 @@ from .. import engine as e
 from .._jit import JIT, njit, prange
 from ..cards import N_CARDS
 from . import features as ft
+from .endgame import win_now
 
 LAYERS = ("flag1", "flag2", "ctx1", "ctx2", "act1", "act_ctx", "act2", "focus", "out1", "out2")
 
@@ -134,24 +135,84 @@ def workspace():
         np.empty(ft.N_GLOBAL, np.float32), np.empty((e.N_FLAGS, ft.N_FLAG), np.float32),
         np.empty(ft.MAX_ACTIONS, np.int32), np.empty((ft.MAX_ACTIONS, ft.N_ACTION), np.float32),
         np.empty(ft.MAX_ACTIONS, np.int8), np.empty(ft.MAX_ACTIONS, np.int8),
+        np.empty(4, e.STATE), np.empty(e.N_ACTIONS, np.int8),
     )  # fmt: skip
 
 
 @njit(cache=True)
+def _flags_after(tables, d, player):
+    """Flags ``player`` holds in ``tables[d]`` after claiming all they can."""
+    ft.auto_claim(tables[d])
+    return (tables[d].claimed == player).sum()
+
+
+@njit(cache=True)
+def _flag_now(tables, ids, scores, best, mask):
+    """An action that wins ``tables[0].turn`` a Flag now, when the action ``best`` wins none.
+
+    The one that wins most Flags, and of those the policy's favourite. Returns the action and where
+    to put the card it lifts, if it lifts one (0 if not); -1 if there is no such action.
+    """
+    me = tables[0].turn
+    had = (tables[0].claimed == me).sum()
+    tables[1] = tables[0]
+    e.apply(tables[1], best)
+    if tables[1].phase != e.DRAW or _flags_after(tables, 1, me) > had:
+        return -1, 0  # it wins one, or it lifts a card or draws, so that the turn goes on
+    first, then, most, top = -1, 0, had + 1, np.float32(-np.inf)
+    for k in range(len(ids)):
+        a = ids[k]
+        if a >= e.A_PLACE or a == e.A_SCOUT:
+            continue
+        tables[1] = tables[0]
+        e.apply(tables[1], a)
+        lifts = tables[1].phase == e.REDEPLOY_TO or tables[1].phase == e.TRAITOR_TO
+        if lifts:
+            e.legal_mask(tables[1], mask)
+        for b in range(e.A_PLACE, e.A_DISCARD + 1 if lifts else e.A_PLACE + 1):
+            if lifts:
+                if not mask[b]:
+                    continue
+                tables[2] = tables[1]
+                e.apply(tables[2], b)
+            won = _flags_after(tables, 2 if lifts else 1, me)
+            if won > most or (won == most and scores[k] > top):
+                first, then, most, top = a, b if lifts else 0, won, scores[k]
+    return first, then
+
+
+@njit(cache=True)
 def play_one(net, states, i, depth, room):
-    """Let the policy make ``depth`` decisions in game ``i``, always playing its first choice."""
-    g, flags, ids, feats, act_flag, act_card = room
+    """Let the policy make ``depth`` decisions in game ``i``, always playing its first choice.
+
+    With two exceptions, both for what the policy overlooks, mostly with Tactics cards. A player who
+    can win at once does so, and one who can win a Flag does so if the policy's choice wins none.
+    Without them a position is worth nothing to someone who holds the card that wins it.
+    """
+    g, flags, ids, feats, act_flag, act_card, tables, mask = room
     s = states[i]
-    scratch = states[i : i + 1].copy()
     for _ in range(depth):
         if s.phase == e.OVER:
             return
-        n = ft.encode_actions(s, scratch, ids, feats, act_flag, act_card)
-        best = 0
-        if n > 1:
-            ft.observe(s, s.turn, g, flags)
-            best = np.argmax(logits(net, g, flags, feats[:n], act_flag[:n], act_card[:n]))
-        e.apply(s, ids[best])
+        act, then = -1, 0
+        if s.phase == e.PLAY:
+            tables[0] = s
+            act, then = win_now(tables, 0, s.turn)
+        if act < 0:
+            n = ft.encode_actions(s, tables, ids, feats, act_flag, act_card)
+            act, then = ids[0], 0
+            if n > 1:
+                ft.observe(s, s.turn, g, flags)
+                scores = logits(net, g, flags, feats[:n], act_flag[:n], act_card[:n])
+                act = ids[np.argmax(scores)]
+                if s.phase == e.PLAY:
+                    tables[0] = s
+                    better, place = _flag_now(tables, ids[:n], scores, act, mask)
+                    if better >= 0:
+                        act, then = better, place
+        e.apply(s, act)
+        if then:
+            e.apply(s, then)
         ft.auto_claim(s)
 
 

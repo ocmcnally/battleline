@@ -21,7 +21,7 @@ import numpy as np
 
 from .. import engine as e
 from .._jit import njit
-from ..cards import DARIUS, FOG, N_CARDS, N_TROOPS, code
+from ..cards import DARIUS, FOG, MUD, N_CARDS, N_TROOPS, code
 from ..formations import best_strength, describe
 from . import features as ft
 from .endgame import Count
@@ -64,6 +64,53 @@ def _with(side, n, card, size, fog, none, zero):
 
 
 @njit(cache=True)
+def _exposed_to_tactics(s, me, table, exposed):
+    """Which Flags could the opponent claim next turn by playing each Tactics card I can't see?"""
+    opp = 1 - me
+    if not e.may_play_tactics(s, opp):
+        return
+    already, found = np.empty(e.N_FLAGS, np.int8), np.empty(e.N_FLAGS, np.int8)
+    mask, places = np.empty(e.N_ACTIONS, np.int8), np.empty(e.N_ACTIONS, np.int8)
+    gone = np.zeros(N_CARDS, np.int8)
+    for i in range(s.discard_n):
+        gone[s.discard[i]] = 1
+    for f in range(e.N_FLAGS):
+        gone[FOG] |= s.fog[f] != e.NOBODY
+        gone[MUD] |= s.mud[f] != e.NOBODY
+        for p in range(2):
+            for i in range(s.side_n[p, f]):
+                gone[s.side[p, f, i]] = 1
+    for card in range(N_TROOPS, N_CARDS):
+        if gone[card] or s.hand[me, card]:
+            continue
+        table[0] = s
+        t = table[0]
+        t.hand[opp] = 0
+        t.turn, t.phase, t.passes = opp, e.PLAY, 0
+        e.claimable(t, opp, already)
+        t.hand[opp, card] = 1
+        e.legal_mask(t, mask)
+        for a in range(e.A_TACTIC, e.A_PLACE):
+            if not mask[a] or a == e.A_SCOUT:
+                continue
+            table[1] = table[0]
+            e.apply(table[1], a)
+            lifts = table[1].phase == e.REDEPLOY_TO or table[1].phase == e.TRAITOR_TO
+            if lifts:
+                e.legal_mask(table[1], places)
+            for b in range(e.A_PLACE, e.A_DISCARD + 1 if lifts else e.A_PLACE + 1):
+                if lifts:
+                    if not places[b]:
+                        continue
+                    table[2] = table[1]
+                    e.apply(table[2], b)
+                u = table[2] if lifts else table[1]
+                e.claimable(u, opp, found)
+                for f in range(e.N_FLAGS):
+                    exposed[f, card] |= found[f] and not already[f]
+
+
+@njit(cache=True)
 def _survey(s, me, table, safe, lost, mine, theirs, beats, ready, exposed):
     """Fill in, for each Flag still open, what ``me`` can tell about it. See ``Survey``."""
     opp = 1 - me
@@ -74,6 +121,7 @@ def _survey(s, me, table, safe, lost, mine, theirs, beats, ready, exposed):
     ft.fill_pools(s, me, colors, counts)
     e.unseen_troops(s, unseen)
     tactics = e.may_play_tactics(s, me)
+    _exposed_to_tactics(s, me, table, exposed)
     for f in range(e.N_FLAGS):
         if s.claimed[f] != e.NOBODY:
             continue
@@ -118,7 +166,7 @@ class Survey:
     theirs: np.ndarray  # the best they can still reach, as far as I can tell
     beats: np.ndarray  # [flag, card] the last card of theirs that would beat my finished side
     ready: np.ndarray  # [flag, card] playing this from my hand next turn proves the Flag
-    exposed: np.ndarray  # [flag, card] the opponent could play this next turn and claim
+    exposed: np.ndarray  # [flag, card] the opponent could play this next turn and claim, if held
 
 
 def survey(s, me: int) -> Survey:
@@ -126,19 +174,24 @@ def survey(s, me: int) -> Survey:
         np.zeros(e.N_FLAGS, np.bool_), np.zeros(e.N_FLAGS, np.bool_),
         np.full(e.N_FLAGS, -1), np.full(e.N_FLAGS, -1),
         np.zeros((e.N_FLAGS, N_TROOPS), np.bool_),
-        np.zeros((e.N_FLAGS, N_CARDS), np.int8), np.zeros((e.N_FLAGS, N_TROOPS), np.int8),
+        np.zeros((e.N_FLAGS, N_CARDS), np.int8), np.zeros((e.N_FLAGS, N_CARDS), np.int8),
     )  # fmt: skip
-    _survey(s, me, e.new_states(1), *vars(out).values())
+    _survey(s, me, e.new_states(3), *vars(out).values())
     return out
 
 
 def held_chance(s, me: int, cards: np.ndarray) -> float:
-    """How likely the opponent is to hold one of these Troops, if every deal is as likely."""
-    opp, known = 1 - me, int(s.known_top[me, 0])
-    n = int(s.deck_n[0])
-    hidden = set(s.deck[0, : n - known].tolist()) | set(np.flatnonzero(s.hand[opp, :N_TROOPS]))
-    hits, size = len(hidden & set(cards.tolist())), int(s.hand[opp, :N_TROOPS].sum())
-    return 1 - comb(len(hidden) - hits, size) / comb(len(hidden), size)
+    """How likely the opponent is to hold one of these cards, if every deal is as likely.
+
+    How many Troop and how many Tactics cards they hold is no secret: the backs differ.
+    """
+    opp, none = 1 - me, 1.0
+    for d, kind in enumerate((slice(0, N_TROOPS), slice(N_TROOPS, N_CARDS))):
+        held = set((np.flatnonzero(s.hand[opp, kind]) + kind.start).tolist())
+        hidden = held | set(s.deck[d, : int(s.deck_n[d]) - int(s.known_top[me, d])].tolist())
+        hits = len(hidden & set(cards.tolist()))
+        none *= comb(len(hidden) - hits, len(held)) / comb(len(hidden), len(held))
+    return 1 - none
 
 
 @njit(cache=True, nogil=True)
@@ -180,6 +233,10 @@ def _outcome(before, action: int, after, me: int) -> dict | None:
             card = code(action // e.N_FLAGS)
             return {"kind": "proves", "flag": int(f), "card": card}
     return None
+
+
+def _tactics(cards: np.ndarray) -> np.ndarray:
+    return N_TROOPS + np.flatnonzero(cards[N_TROOPS:])
 
 
 def _gained(ready: np.ndarray, instead: np.ndarray) -> np.ndarray:
@@ -230,7 +287,9 @@ def compare(before, was: Survey, x: Move, y: Move, counts: list | None = None) -
         if a.safe[f] and not b.safe[f] and other.claimed[f] != me:
             held = np.flatnonzero(a.beats[f])
             held = _names(held) if len(held) <= FEW else []
-            good.append({"kind": "safe", **flag, **formation, "held": held})
+            tactics = held_chance(after, me, _tactics(a.exposed[f]))
+            fact = {"kind": "safe", **flag, **formation, "held": held}
+            good.append(fact | {"tactics": _round(tactics)})
         elif was.lost[f] and not a.lost[f] and b.lost[f]:
             good.append({"kind": "reopens", **flag})
         elif a.lost[f] and not b.lost[f]:
@@ -243,6 +302,7 @@ def compare(before, was: Survey, x: Move, y: Move, counts: list | None = None) -
         elif finished and other.side_n[me, f] < e.slots(other, f):
             beaters = np.flatnonzero(a.beats[f] & (after.hand[me, :N_TROOPS] == 0))
             if 0 < len(beaters) <= FEW:
+                beaters = np.append(beaters, _tactics(a.exposed[f]))
                 chance = held_chance(after, me, beaters)
                 fact = {"kind": "beatable", **flag, **formation, "cards": _names(beaters)}
                 (good if chance < 0.5 else bad).append(fact | {"chance": _round(chance)})

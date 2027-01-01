@@ -27,7 +27,7 @@ from .rollout import pack, play_one, workspace
 from .search import DEPTH, UNDECIDED, ValueNet, determinize, outcome
 
 # The least a move must give away, in chance of winning, to earn each grade.
-GRADES = ((0.20, "blunder"), (0.05, "mistake"), (0.02, "loose"), (0.01, "fine"), (0.005, "good"))
+GRADES = ((0.10, "blunder"), (0.05, "mistake"), (0.02, "loose"), (0.01, "fine"), (0.005, "good"))
 BEST = "best"
 ONLY = 0.10  # what every other action must give away for one to be the only move
 
@@ -40,7 +40,8 @@ SCREEN, ROUNDS = (32, 4) if DEPTH else (12, 2)
 # The best and the move played are then compared, this many deals at a time.
 COMPARE, AT_MOST = (100, 800) if DEPTH else (24, 96)
 PRECISE = 0.004  # a standard error that tells half a percent from nothing
-OPEN_HANDS = 48 if DEPTH else 12  # imagined deals to judge a position with both hands known
+OPEN_HANDS = 200 if DEPTH else 12  # imagined deals to judge a position with both hands known
+LUCK_DEALS = 200  # imagined deals to check what a card was worth
 FIRST_PLAYER = 0.475  # what the critic gives whoever begins, on average over 20,000 deals
 # The network's own preference only breaks near ties: this much chance of winning per unit of logit,
 # up to a limit. It is so sure of drawing Troops that without one no Tactics card could be better.
@@ -57,9 +58,21 @@ def shuffle_decks(s, luck):
             s.deck[d, i], s.deck[d, j] = b, a
 
 
+@njit(cache=True)
+def _put_on_top(s, d, card):
+    """Let ``card`` change places with the top card of deck ``d``, in which it is."""
+    top = s.deck_n[d] - 1
+    for i in range(top):
+        if s.deck[d, i] == card:
+            s.deck[d, i] = s.deck[d, top]
+    s.deck[d, top] = card
+
+
 @njit(cache=True, nogil=True)
-def _imagine(net, depth, root, face_up, action, luck, state, room, g, flags, result, mover):
+def _imagine(net, depth, root, face_up, top, action, luck, state, room, g, flags, result, mover):
     """Play ``action`` (-1 for none) in one imagined game per row of ``luck``.
+
+    If ``action`` is a draw, ``top`` is the card it finds; -1 leaves that to chance.
 
     Fills in the result for the player to move at ``root``, or UNDECIDED together with both
     players' views, the one to move first, for the critic.
@@ -72,6 +85,8 @@ def _imagine(net, depth, root, face_up, action, luck, state, room, g, flags, res
             shuffle_decks(s, luck[w])
         else:
             determinize(s, me, luck[w])
+        if top >= 0:
+            _put_on_top(s, action - e.A_DECK, top)
         if action >= 0:
             e.apply(s, action)
         ft.auto_claim(s)
@@ -103,11 +118,7 @@ def _draw_each(root, action, cards, state, g, flags, result, mover):
     for k in range(len(cards)):
         state[0] = root
         s = state[0]
-        top = s.deck_n[d] - 1
-        for i in range(top):
-            if s.deck[d, i] == cards[k]:
-                s.deck[d, i] = s.deck[d, top]
-        s.deck[d, top] = cards[k]
+        _put_on_top(s, d, cards[k])
         e.apply(s, action)
         ft.auto_claim(s)
         mover[k] = s.turn
@@ -150,15 +161,17 @@ class Analyst:
 
     def __init__(self, policy: PolicyNet, value: ValueNet, *, depth: int = DEPTH):
         self.policy, self.value, self.net, self.depth = policy, value, pack(policy.w), depth
+        self.pause = lambda: None  # called before every batch of imagined games, and may wait
 
-    def _results(self, state, action, luck, *, face_up=False):
+    def _results(self, state, action, luck, *, face_up=False, top=-1):
         """Chance of winning for the player to move, in each imagined deal."""
+        self.pause()
         n, me = len(luck), state.turn
         g = np.zeros((2, n, ft.N_GLOBAL), np.float32)
         flags = np.zeros((2, n, e.N_FLAGS, ft.N_FLAG), np.float32)
         result, mover = np.empty(n), np.empty(n, np.int64)
         _imagine(
-            self.net, self.depth, state, face_up, int(action), luck,
+            self.net, self.depth, state, face_up, top, int(action), luck,
             e.new_states(1), workspace(), g, flags, result, mover,
         )  # fmt: skip
         judged = np.where(mover == me, 1.0, -1.0) * self.value(g, flags)
@@ -180,7 +193,11 @@ class Analyst:
         """What the card drawn by ``action`` was worth to its player, in chance of winning.
 
         Zero is the average over every card that could have come, so luck evens out in the long
-        run. Both hands are known, and the critic judges each case. None if this is no draw.
+        run. Both hands are known. None if this is no draw.
+
+        The critic judges every case, which is exact but shallow: it can miss that a card wins the
+        game. So the draw is also played on, with this card and with one left to chance, and the
+        critic is only believed as far as the result of that allows.
         """
         if not e.A_DECK <= action < e.A_RETURN:
             return None
@@ -195,7 +212,14 @@ class Analyst:
         _draw_each(state, int(action), cards, e.new_states(1), g, flags, result, mover)
         judged = np.where(mover == state.turn, 1.0, -1.0) * self.value(g, flags)
         chances = 0.5 + 0.5 * np.where(result == UNDECIDED, judged, result)
-        return float(chances[-1] - chances.mean())
+        worth = float(chances[-1] - chances.mean())
+        if not self.depth or n == 1:
+            return worth
+        deals = np.random.default_rng(int(state.ply)).random((LUCK_DEALS, N_CARDS))
+        this = self._results(state, action, deals, face_up=True, top=int(cards[-1]))
+        gap = this - self._results(state, action, deals, face_up=True)
+        middle, error = float(gap.mean()), float(gap.std()) / LUCK_DEALS**0.5
+        return min(max(worth, middle - 2 * error), middle + 2 * error)
 
     def deal_luck(self, state) -> float:
         """How much the opening hands favor the player to move, next to an average deal."""
@@ -228,14 +252,18 @@ class Analyst:
             best = int(o.ids[top[lead]])
             losses = dict(zip(o.ids[top].tolist(), behind.tolist(), strict=True))
             if best == action and not claims:
+                luck = rng.random((2 * COMPARE, N_CARDS))
+                chance = float(self._results(claimed, best, luck).mean())
                 return self._verdict(claimed, losses, action, chance, rng)
 
         # Compare on new deals: the ones used for choosing flatter whatever was chosen.
-        gaps = np.empty(0)
+        # They also give a fair idea of the chance itself.
+        gaps, level = np.empty(0), np.empty(0)
         while len(gaps) < AT_MOST:
             luck = rng.random((COMPARE, N_CARDS))
-            gap = self._results(claimed if best >= 0 else state, best, luck)
-            gaps = np.append(gaps, gap - self._results(state, action, luck))
+            won = self._results(claimed if best >= 0 else state, best, luck)
+            level = np.append(level, won)
+            gaps = np.append(gaps, won - self._results(state, action, luck))
             loss, error = float(gaps.mean()), gaps.std() / len(gaps) ** 0.5
             if error <= max(PRECISE, loss / 10) or loss + 2 * error < GRADES[-1][0]:
                 break  # known well enough, or surely nothing
@@ -244,7 +272,7 @@ class Analyst:
         if claims or best < 0:  # not a choice between actions
             better = claims + self._line(claimed, best)[0] if loss else []
             return Verdict(_grade(loss), loss, better, best)
-        return self._verdict(claimed, losses | {action: loss}, action, chance, rng)
+        return self._verdict(claimed, losses | {action: loss}, action, float(level.mean()), rng)
 
     def _verdict(self, state, losses: dict[int, float], action: int, chance: float, rng) -> Verdict:
         """The verdict on ``action``, given the estimates. Near the end, some are replaced."""

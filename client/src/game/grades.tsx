@@ -1,12 +1,12 @@
 import type { Verdict } from "../protocol";
 
 /** The least a decision or a turn gives away to earn each grade, as in `battleline/ai/analysis.py`. */
-export const LIMITS = { best: 0, good: 0.005, fine: 0.01, loose: 0.02, mistake: 0.05, blunder: 0.2 };
+export const LIMITS = { best: 0, good: 0.005, fine: 0.01, loose: 0.02, mistake: 0.05, blunder: 0.1 };
 export type Grade = "only" | "missed" | keyof typeof LIMITS;
 /** Best first. */
 export const GRADES: Grade[] = ["only", "best", "good", "fine", "loose", "mistake", "missed", "blunder"];
-/** From this chance of winning a position counts as won. */
-export const WINNING = 0.75;
+/** Above this chance of winning a player is ahead. */
+export const AHEAD = 0.5;
 /** What must hang on a move for it to be the only one, or a missed win. */
 export const DECISIVE = 0.1;
 
@@ -14,9 +14,9 @@ export const DECISIVE = 0.1;
 const bySize = (loss: number) =>
   (Object.keys(LIMITS) as (keyof typeof LIMITS)[]).filter((g) => Math.round(loss * 1000) >= LIMITS[g] * 1000).at(-1)!;
 
-/** A win was there for the taking, and it was let go. */
+/** The best move would have put its player ahead, and this one left them behind by a lot. */
 const missedWin = ({ chance, loss }: Verdict) =>
-  chance !== null && chance >= WINNING && chance - loss < WINNING && loss >= DECISIVE;
+  chance !== null && chance >= AHEAD && chance - loss < AHEAD && loss >= DECISIVE;
 
 /** The grade of one or more decisions taken together. */
 export function gradeOf(verdicts: Verdict[]): Grade {
