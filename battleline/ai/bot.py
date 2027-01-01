@@ -8,8 +8,9 @@ from pathlib import Path
 import numpy as np
 
 from ..cards import N_CARDS
-from ..engine import A_CLAIM, OVER
+from ..engine import A_CLAIM, A_DECK, OVER
 from ..game import Game
+from . import endgame, explain
 from .analysis import Analyst
 from .heuristic import HeuristicPolicy
 from .net import Observation, PolicyNet
@@ -93,7 +94,15 @@ def warm_up() -> None:
     for turn in range(12):
         actions = [bot.choose(game) for bot in bots]
         game.play(game.turn, actions[turn % len(bots)])
-    analyst().chance(game.state, 0)
+    judge = analyst()
+    judge.chance(game.state, 0)
+    judge.deal_luck(game.state)
+    ours = [a for a in game.legal_actions() if a < A_CLAIM]
+    judge.judge(game.state, ours[0])
+    judge.luck(game.state, A_DECK)
+    explain.play_out(judge.net, game.state, ours[0], np.zeros((1, N_CARDS)))
+    game.state.claimed[:5] = game.turn  # there is nothing to count unless somebody is close
+    endgame.count(game.state, game.turn)
 
 
 if __name__ == "__main__":

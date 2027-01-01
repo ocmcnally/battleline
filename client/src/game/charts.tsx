@@ -13,26 +13,48 @@ type Format = (value: number) => string;
 export const share: Format = (v) => `${Math.round(v * 100)}%`;
 /** `47.8%`, where a tenth matters. */
 export const exact: Format = (v) => `${(v * 100).toFixed(1)}%`;
-/** `+2.3%`, for a gain or loss in the chance of winning. */
-export const change: Format = (v) => {
-  const size = Math.abs(v * 100).toFixed(1);
-  return `${size === "0.0" ? "" : v > 0 ? "+" : "−"}${size}%`;
-};
 export const plain: Format = (v) => v.toFixed(0);
+/** `+2.3`, in points of winning chance. */
+const points: Format = (v) => {
+  const size = Math.abs(v * 100).toFixed(1);
+  return `${size === "0.0" ? "" : v > 0 ? "+" : "−"}${size}`;
+};
+
+/**
+ * What a chart shows. The two kinds must never look alike: a share says how often something
+ * happens, an effect says what it does to winning.
+ */
+export type Kind =
+  /** "Share of {of} {that}" */
+  | { kind: "share"; of: string; that: string }
+  /** "Points of winning chance, compared with {against}" */
+  | { kind: "effect"; against: string };
+
+const EFFECT = "points of winning chance";
+const caption = (k: Kind) =>
+  k.kind === "share" ? `Share of ${k.of} ${k.that}` : `Points of winning chance, compared with ${k.against}`;
 
 /** Two standard errors: the true number lies within this 19 times out of 20. */
-export const margin = (e: Estimate) => 2 * e.error;
+const margin = (e: Estimate) => 2 * e.error;
 /** Where the margin begins and ends. A share can't leave 0 to 100%. */
-function reach(e: Estimate, format: Format): [number, number] {
+function reach(e: Estimate, kind: Kind["kind"]): [number, number] {
   const ends: [number, number] = [e.value - margin(e), e.value + margin(e)];
-  return format === share ? [Math.max(0, ends[0]), Math.min(1, ends[1])] : ends;
+  return kind === "share" ? [Math.max(0, ends[0]), Math.min(1, ends[1])] : ends;
 }
-const digits = (format: Format) => (format === change || format === exact ? 1 : 0);
-export function showMargin(e: Estimate, format: Format): string {
-  const size = margin(e) * (format === plain ? 1 : 100);
-  const text = size < 1 ? size.toFixed(1) : size.toFixed(digits(format));
-  return `± ${text === "0.0" ? "<0.1" : text}${format === plain ? "" : "%"}`;
+/** `35–41%`. Shares get a range, so that ± only ever stands next to an effect. */
+export function range(e: Estimate, format: Format = share): string {
+  const unit = format === plain ? "" : "%";
+  const scale = unit ? 100 : 1;
+  const digits = format === exact || margin(e) * scale < 1 ? 1 : 0;
+  const [from, to] = unit ? reach(e, "share") : reach(e, "effect");
+  return `${(from * scale).toFixed(digits)}–${(to * scale).toFixed(digits)}${unit}`;
 }
+const effectMargin = (e: Estimate) => {
+  const size = (margin(e) * 100).toFixed(1);
+  return `± ${size === "0.0" ? "<0.1" : size}`;
+};
+const showMargin = (e: Estimate, kind: Kind["kind"]) => (kind === "share" ? range(e) : effectMargin(e));
+const show = (e: Estimate, kind: Kind["kind"]) => (kind === "share" ? share : points)(e.value);
 
 export interface Row extends Estimate {
   label: ReactNode;
@@ -41,15 +63,21 @@ export interface Row extends Estimate {
   art?: ReactNode;
 }
 
-/** Bars from a common zero, each with its number and margin of error written out. */
-export function Bars({ rows, format, name }: { rows: Row[]; format: Format; name: string }) {
-  const low = Math.min(0, ...rows.map((r) => reach(r, format)[0]));
-  const high = Math.max(0, ...rows.map((r) => reach(r, format)[1]));
+/**
+ * Bars, each with its number and margin of error written out. Shares fill a strip that stands for
+ * 100%; effects lie on either side of a zero line.
+ */
+export function Bars({ rows, name, ...what }: { rows: Row[]; name: string } & Kind) {
+  const { kind } = what;
+  const low = Math.min(0, ...rows.map((r) => reach(r, kind)[0]));
+  const high = kind === "share" ? 1 : Math.max(0, ...rows.map((r) => reach(r, kind)[1]));
   const at = (v: number) => ((v - low) / (high - low)) * 100;
   return (
-    <ol className={`bars ${rows[0].art ? "with-art" : ""}`} aria-label={name}>
+    <>
+    <p className="measure">{caption(what)}</p>
+    <ol className={`bars ${kind} ${rows[0].art ? "with-art" : ""}`} aria-label={name}>
       {rows.map((r, i) => {
-        const [from, to] = reach(r, format);
+        const [from, to] = reach(r, kind);
         return (
           <li key={i}>
             {r.rank !== undefined && (
@@ -65,19 +93,22 @@ export function Bars({ rows, format, name }: { rows: Row[]; format: Format; name
               <i className="zero" style={{ left: `${at(0)}%` }} />
               <i className="whisker" style={{ left: `${at(from)}%`, width: `${at(to) - at(from)}%` }} />
             </span>
-            <span className="number"><b>{format(r.value)}</b> <small>{showMargin(r, format)}</small></span>
+            <span className="number"><b>{show(r, kind)}{kind === "effect" && " points"}</b> <small>{showMargin(r, kind)}</small></span>
           </li>
         );
       })}
     </ol>
+    </>
   );
 }
 
 export interface Column extends Estimate {
   /** What stands under the column, if anything. */
   tick?: ReactNode;
-  /** Names the column in the tooltip and the table. */
+  /** Names the column in the table, and after `unit` in the tooltip. */
   name: string;
+  /** One more fact for the tooltip and the table, under `noteTitle` there. */
+  note?: string;
 }
 
 /**
@@ -85,32 +116,33 @@ export interface Column extends Estimate {
  * table underneath. With `labels` each column carries its number instead.
  */
 export function Columns({
-  columns, format, title, unit, top, grid = [], labels = false,
+  columns, title, unit, top, grid = [], labels = false, noteTitle, ...what
 }: {
   columns: Column[];
-  format: Format;
   title: string;
-  /** Heads the first column of the table. */
+  /** What a column stands for: heads the first column of the table. */
   unit: string;
   top?: number;
   grid?: number[];
   labels?: boolean;
-}) {
+  noteTitle?: string;
+} & Kind) {
+  const { kind } = what;
   const [over, setOver] = useState<number | null>(null);
-  const low = Math.min(0, ...columns.map((c) => reach(c, format)[0]));
-  const high = top ?? Math.max(0, ...columns.map((c) => reach(c, format)[1]));
+  const low = Math.min(0, ...columns.map((c) => reach(c, kind)[0]));
+  const high = top ?? Math.max(0, ...columns.map((c) => reach(c, kind)[1]));
   const at = (v: number) => ((Math.min(high, v) - low) / (high - low)) * 100;
   const shown = over === null ? null : columns[over];
   return (
-    <figure className="chart">
-      <figcaption className="sr-only">{title}</figcaption>
+    <figure className={`chart ${kind}`} aria-label={title}>
+      <figcaption className="measure">{caption(what)}</figcaption>
       <div className="columns-plot" aria-hidden="true" onPointerLeave={() => setOver(null)}>
         <div className="grid">
-          {grid.map((g) => <span key={g} style={{ bottom: `${at(g)}%` }}><small>{format(g)}</small></span>)}
+          {grid.map((g) => <span key={g} style={{ bottom: `${at(g)}%` }}><small>{(kind === "share" ? share : points)(g)}</small></span>)}
           <span className="base" style={{ bottom: `${at(0)}%` }} />
         </div>
         {columns.map((c, i) => {
-          const [from, to] = reach(c, format);
+          const [from, to] = reach(c, kind);
           return (
             <div key={i} className={`column ${over === i ? "over" : ""}`} onPointerEnter={() => setOver(i)} onPointerDown={() => setOver(i)}>
               <div className="shaft">
@@ -120,7 +152,7 @@ export function Columns({
                 />
                 <i className="whisker" style={{ bottom: `${at(from)}%`, height: `${at(to) - at(from)}%` }} />
                 {labels && (
-                  <b className="value-label" style={{ bottom: `${at(Math.max(0, to))}%` }}>{format(c.value)}</b>
+                  <b className="value-label" style={{ bottom: `${at(Math.max(0, to))}%` }}>{show(c, kind)}</b>
                 )}
               </div>
               <div className="tick">{c.tick}</div>
@@ -128,19 +160,21 @@ export function Columns({
           );
         })}
         {shown && (
-          <div className="tip" style={{ left: `clamp(4.5rem, ${((over! + 0.5) / columns.length) * 100}%, 100% - 4.5rem)` }}>
-            <b>{format(shown.value)}</b> <small>{showMargin(shown, format)}</small>
-            <span>{shown.name}</span>
+          <div className="tip" style={{ left: `clamp(5.75rem, ${((over! + 0.5) / columns.length) * 100}%, 100% - 5.75rem)` }}>
+            <span>{unit} {shown.name}</span>
+            <b>{show(shown, kind)}</b> {kind === "share" ? `of ${what.of}` : EFFECT}
+            <small>{showMargin(shown, kind)}</small>
+            {shown.note && <span>{shown.note} {noteTitle}</span>}
           </div>
         )}
       </div>
       <details>
         <summary className="text-button">Show the numbers</summary>
         <table className="ranking">
-          <thead><tr><th scope="col">{unit}</th><th scope="col">{title}</th><th scope="col">Margin</th></tr></thead>
+          <thead><tr><th scope="col">{unit}</th><th scope="col">{kind === "share" ? `Share of ${what.of}` : "Points of winning chance"}</th><th scope="col">Margin</th>{noteTitle && <th scope="col">{noteTitle}</th>}</tr></thead>
           <tbody>
             {columns.map((c, i) => (
-              <tr key={i}><td>{c.name}</td><td>{format(c.value)}</td><td>{showMargin(c, format)}</td></tr>
+              <tr key={i}><td>{c.name}</td><td>{show(c, kind)}</td><td>{showMargin(c, kind)}</td>{noteTitle && <td>{c.note}</td>}</tr>
             ))}
           </tbody>
         </table>
@@ -149,11 +183,11 @@ export function Columns({
   );
 }
 
-/** One number and what it means. */
+/** One number and what it means. Never an effect on winning: those are drawn as charts. */
 export function Fact({ estimate, format = share, children }: { estimate: Estimate; format?: Format; children: ReactNode }) {
   return (
     <li>
-      <span className="number"><b>{format(estimate.value)}</b> <small>{showMargin(estimate, format)}</small></span>
+      <span className="number"><b>{format(estimate.value)}</b> <small>{range(estimate, format)}</small></span>
       <span>{children}</span>
     </li>
   );

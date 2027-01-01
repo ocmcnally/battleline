@@ -75,34 +75,53 @@ Since then, General against its previous version, both with the trusting setting
 | Four more by a quick look, up to 128 deals, preference limited | 400 | 54.2% ± 2.1 |
 
 Both sides took certain wins in the second match. A decision takes about 0.4 seconds on average on a busy
-Apple laptop, and thinking stops after 2 seconds; without numba, 64 ms on average.
+Apple laptop, and without numba 64 ms. A slow or busy machine makes it slower, not weaker: thinking stops
+only after 20 seconds. The limit was 2 seconds until a laptop with other heavy work on it was found to
+get through a third of the usual playouts in that time. Nothing else about the play changed, so General
+kept its measured rating.
 
 ## Judging positions and moves
 
 After a game, the review page shows who was winning at each turn and grades every decision
-(`battleline/ai/analysis.py`, run in the background by `server/review.py`). It uses the same parts as
-the search above, for three separate questions:
+(`battleline/ai/analysis.py`, run in the background by `server/review.py`). That takes a minute or more of
+processor time, so the server does it while the game is played, standing still whenever a bot is thinking,
+and shows nothing until the game is over. It uses the same parts as the search above, for three separate
+questions:
 
 - **Who is winning?** Both hands are taken as they are and only the order of the decks is imagined.
-  48 deals are played on for 12 decisions, then judged by the critic. The player to move begins with
+  200 deals are played on for 12 decisions, then judged by the critic. The player to move begins with
   the strongest action found below. Beginning with the network's favourite made positions look worse
   than they were wherever that was poor.
 - **How good was the move?** Only what its player could see counts, so all hidden cards are imagined.
   The network's eight favourite actions are tried in 32 deals at a time, up to 128, and those clearly
   behind drop out. The network's own preference breaks near ties only: at most 1.5 points. The winner is then compared with the move played in *new* deals, because the first
   ones flatter whichever came out on top: 100 at a time, until the standard error is 0.4 points (or a
-  tenth of a larger loss) or after 800. Drawing
-  with a Flag still to claim is compared with claiming it first.
+  tenth of a larger loss) or after 800. The chance shown comes from those deals too. Drawing
+  with a Flag still to claim is compared with claiming it first. Choosing a deck reveals nothing, so the
+  best draw is worth exactly what the card played before it was, and is shown that way.
 - **How lucky was the draw?** Both hands are taken as they are. The critic judges the position after the
   card that came and after every other card that could have come; luck is the difference from their
-  average. A card returned with Scout is no luck. The opening hands are compared with an average deal.
+  average. The critic can miss that a card wins the game, so the draw is also played on in 200 deals, once
+  with this card and once with one left to chance, and the critic's figure is moved to within two standard
+  errors of the result. A card returned with Scout is no luck. The opening hands are compared with an average deal.
 
 The difference in winning chance sets the grade: from half a point "good", from 1 point "fine", from 2
-"loose", from 5 "mistake" and from 20 "blunder". Anything less, or less than the standard error, is
+"loose", from 5 "mistake" and from 10 "blunder". Anything less, or less than the standard error, is
 "best". It is the "only move" if every other action tried gave away 10 points or more. It is a "missed win"
-if at least 10 points went and a chance of 75% or more with them. The other actions
-are listed with their chances too; those that dropped out early are rougher. There are no grades for brilliance, since the analysis cannot find moves that General's network
+if at least 10 points went and the lead with them: the best action left its player at 50% or more, and this
+one below. The other actions are listed with their chances too; those that dropped out early are rougher. There are no grades for brilliance, since the analysis cannot find moves that General's network
 would not consider, apart from certain wins (see below).
+
+### Who plays the imagined games
+
+The network plays both sides, since it is quick, but it overlooks things, above all with Tactics cards. In
+one game a player held Traitor and could win with it on the spot. The network ranked that play 8th of 31,
+so in no imagined game was it ever made: the chart said 0% one turn and 100% the next. So two rules come
+before the network's first choice (`play_one` in `battleline/ai/rollout.py`): win at once if you can, and win
+a Flag if you can and the first choice wins none. The network with these rules scored 55.3% ± 0.4 against
+the network without them over 10,000 games. The first rule alone scored 53.8% ± 0.2 over 12,000.
+General's search uses the same imagined games. There the rules made no measurable difference, 49.0% ± 2.5
+over 400 games with a lighter search, so General kept its rating.
 
 ### Reasons
 
@@ -113,8 +132,9 @@ one played, or else the runner-up, and all others against the best. There are at
 none if nothing clear separates the moves. They come from two sources:
 
 - **The rules.** What each move leaves at every Flag, by what its player could see: a side that no unseen
-  Troop card beats, a claim that a card in hand would prove next turn, a finished formation that one or
-  two cards still beat and how many of the opponent's possible hands have them, a Flag given up or
+  Troop card beats, a claim that a card in hand would prove next turn, a finished formation that few
+  cards still beat, a Flag the opponent could claim next turn, how many of their possible hands have the
+  cards for that, Tactics cards included, a Flag given up or
   reopened. A card on the table can prove a Flag somewhere else, and that is pointed out.
 - **Counting games.** If a move gave away 5 points or more, or was the only one, both moves are played out to
   the end in the same 200 imagined deals, which adds about a tenth to the analysis. A rule about a Flag
@@ -207,16 +227,36 @@ earlier version from `client/src/pages/Statistics.tsx`.
 Playing takes hours. The games are kept in `runs/statistics/`, so that an interrupted run carries on
 where it stopped, and a change to what is measured needs no new games.
 
-- **What a card is worth** is not how often its player won, since players who are losing play different
-  cards. Instead, every draw is judged once for each card that could have come, with both hands
-  known. The critic does this for every draw. It is up to 2.5 points off about some Tactics cards (Fog
-  7.5 instead of 5.0), so two draws a game are also played out to the end for every card, and the
-  average difference is added. `critic` in the file holds the uncorrected numbers.
+- **What a card is worth** is measured by results. Which card comes off a deck is chance, so "how did
+  whoever drew it do?" is fair to every card; "how did whoever played it do?" is not. Each draw
+  compares the card that came with the others still in the deck, and the chance before the draw and
+  the luck of later draws are taken off the result, which removes noise and favours no card. Left out
+  are cards that Scout had put back, which don't come by chance, and those drawn with Scout, which may
+  go back.
+- **The network's opinion of cards is not used.** Without looking ahead it misses good moves with
+  Redeploy and Traitor. Checked against the results, and next to the average card of the same deck,
+  its Tactics numbers were within the error, but it made the difference between good and bad Troop
+  cards too small.
+- **Tactics against Troop cards** can't be measured by results, since General chooses the deck. The
+  critic judges every card that could have come, two draws a game are also played out to the end by the
+  network alone, and the average difference is added. This probably undervalues Tactics cards. A real
+  check would play on with full search from the same position after either draw; an error of 1.5
+  points needs some 1,600 pairs, about three hours.
+- **Flags** are also played out by the network alone. General's results after its 5,278 claims fit the
+  critic's chances to within 2 points at every distance from the middle. That supports the outer
+  Flags being worth least, but can't confirm the order of the others.
 - **Going first and first moves** are played out to the end by the network alone, which is quick
   enough for the many games that such small differences need. General's own games, with the luck of
   the draw taken off each result, say 46.8% ± 2.9 for going first, next to 47.8% ± 0.7.
 - **Opening hands** are judged by the critic. Playing 20,000 of them out gave the same: the best tenth
-  won 13.2 points more than average, and the critic had said 13.1.
+  won 13.2 points more than average, and the critic had said 13.1. In General's 800 games good
+  hands mattered slightly more than that, 1.3 ± 0.4 times as much, which is within the error.
+- **Who has drawn a Tactics card by turn X** counts a player's own turns and every card from the
+  Tactics deck, also those drawn with Scout. All 1,600 players count at every turn; after a game ends
+  they stay at what they had, so the share never falls.
+- **Shares and effects** must not be confused on the page. `charts.tsx` makes every chart say which it
+  is: a share is a plain percentage with a range, in gray; an effect is signed, in points of winning
+  chance, in blue or red, and says what it is compared with.
 - **Ranks**: cards share a rank unless one is better by more than two standard errors.
 
 All this describes General against General. Another player may get more, or less, out of a card.

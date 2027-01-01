@@ -44,23 +44,26 @@ def _could_win(s, player, actions):
 
 
 @njit(cache=True)
-def _win_now(tables, d, player):
-    """An action that wins this turn for ``player``, who is to play in ``tables[d]``.
+def win_now(tables, d, player):
+    """An action that wins this turn for ``player``, who is to play in ``tables[d]``, and where to
+    put the card it lifts, if it lifts one (0 if not).
 
     -1 if there is none, and -2 if claiming is enough. Uses the two tables after ``d`` as well.
     """
     s = tables[d]
     if not _could_win(s, player, 1):
-        return -1
+        return -1, 0
     ft.auto_claim(s)
     if s.phase == e.OVER:
-        return -2 if s.winner == player else -1
+        return (-2 if s.winner == player else -1), 0
     mask = np.empty(e.N_ACTIONS, np.int8)
     e.legal_mask(s, mask)
     for a in range(e.A_CLAIM):
-        if mask[a] and a != e.A_SCOUT and _then(tables, d, a, player) >= 0:
-            return a
-    return -1
+        if mask[a] and a != e.A_SCOUT:
+            then = _then(tables, d, a, player)
+            if then >= 0:
+                return a, then
+    return -1, 0
 
 
 @njit(cache=True)
@@ -110,7 +113,7 @@ def _still_wins(tables, d, me):
         s.hand[me, c] = tables[0].hand[me, c]
     s.hand_n[:] = MANY
     s.turn, s.phase, s.passes = me, e.PLAY, 0
-    return _win_now(tables, d, me) != -1
+    return win_now(tables, d, me)[0] != -1
 
 
 @njit(cache=True)
@@ -255,10 +258,10 @@ def _plan(after, me: int) -> tuple[dict, ...]:
     ft.auto_claim(tables[1])
     tables[1].hand[me] = after.hand[me]
     tables[1].turn = me
-    action, end, steps = _win_now(tables, 1, me), 1, []
+    (action, place), end, steps = win_now(tables, 1, me), 1, []
     if action >= 0:
         steps = [describe_action(tables[1], action)]
-        place = _then(tables, 1, action, me)
+        _then(tables, 1, action, me)  # leaves the end on the tables
         end = 2
         if place:
             steps.append(describe_action(tables[2], place))
@@ -267,4 +270,4 @@ def _plan(after, me: int) -> tuple[dict, ...]:
     return tuple(steps + [{"kind": "claim", "flag": int(f)} for f in won])
 
 
-__all__ = ["Count", "count", "near"]
+__all__ = ["Count", "count", "near", "win_now"]

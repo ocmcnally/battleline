@@ -20,6 +20,22 @@ Without any settings you get guest play, with ratings against the computer kept 
 `client/.env.local` from the `.env.example` files, and run the SQL in `supabase/migrations/` on the
 Supabase project.
 
+## Put it online
+
+`render.yaml` and the `Dockerfile` set it up on [Render](https://render.com): choose New, Blueprint, and
+this repository. Things to know:
+
+- **Plan.** General and the analysis need processor time, and a slower processor makes them slower, not
+  worse. The free plan can't keep ratings and has a tenth of a processor.
+- **One server only.** Games being played live in its memory, so a deploy or a restart ends them. Deploys
+  are therefore started by hand, in Render's dashboard.
+- **Ratings and records** against the computer are kept on the disk. Friends play as guests, and a guest
+  is one browser. For sign-in, set `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `VITE_SUPABASE_URL` and
+  `VITE_SUPABASE_ANON_KEY` in Render's dashboard and run `supabase/migrations/`.
+
+On any other host: `docker build -t battleline . && docker run -p 10000:10000 battleline`. On an ARM
+processor, add `--build-arg CPU_NAME=generic --build-arg CPU_FEATURES=` to the build.
+
 ## Layout
 
 | Path | What it is |

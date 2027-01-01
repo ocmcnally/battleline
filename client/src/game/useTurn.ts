@@ -156,15 +156,27 @@ export function useTurn(view: View, act: (id: number) => void) {
     }
 
     function whyNot(card: CardId): string {
-      if (parseTroop(card)) return "Your side of every open Flag is full.";
+      const open = view.flags.filter((f) => !f.claimed);
+      const full = open.every((f) => f.mine.cards.length >= f.needs);
+      if (parseTroop(card)) return "Your side of every unclaimed Flag is full.";
       if (view.tactics_played.me > view.tactics_played.opp) {
         return "You are one Tactics card ahead. Your opponent has to play one first.";
       }
-      if (card === "alexander" || card === "darius") {
-        return "You have already played a Leader, and may only ever have one.";
+      switch (card) {
+        case "scout":
+          return "There are fewer than three cards left to draw.";
+        case "redeploy":
+          return "You have no card at an unclaimed Flag to move.";
+        case "deserter":
+          return "Your opponent has no card at an unclaimed Flag.";
+        case "traitor":
+          return full
+            ? "Traitor needs an empty slot for the card it takes, and your side of every unclaimed Flag is full."
+            : "Your opponent has no Troop card at an unclaimed Flag.";
       }
-      if (card === "scout") return "There are fewer than three cards left to draw.";
-      return "There is nothing this card can be used on right now.";
+      if (full) return "Your side of every unclaimed Flag is full.";
+      // Only a second Leader can't be played while there is room.
+      return "You have already played a Leader, and may only ever have one.";
     }
   }, [view, act, selected, target, warned]);
 }

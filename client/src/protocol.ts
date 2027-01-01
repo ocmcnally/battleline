@@ -164,7 +164,7 @@ export type Why =
   /** Seeing the card on the table is what proves another Flag. */
   | { kind: "proves"; flag: number; card: CardId }
   /** No unseen Troop card beats the player's finished side; they hold the cards that would. */
-  | { kind: "safe"; flag: number; formation: string; held: CardId[] }
+  | { kind: "safe"; flag: number; formation: string; held: CardId[]; tactics: number }
   /** The Flag can be claimed next turn; `card` is set if seeing it there is what makes it so. */
   | { kind: "prepares"; flag: number; cards: CardId[]; card?: CardId }
   | { kind: "beatable"; flag: number; formation: string; cards: CardId[]; chance: number }

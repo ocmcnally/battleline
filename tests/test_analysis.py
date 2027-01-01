@@ -1,12 +1,14 @@
 import itertools
 
 import numpy as np
+import pytest
 
 from battleline import Game
 from battleline import engine as e
+from battleline._jit import JIT
 from battleline.ai.analysis import Analyst, Option, Verdict, shuffle_decks
 from battleline.ai.bot import analyst
-from battleline.cards import N_CARDS
+from battleline.cards import N_CARDS, N_TROOPS, parse
 from tests.test_search import positions, shuffle_hidden
 
 
@@ -91,7 +93,7 @@ def test_luck_evens_out_over_the_cards_that_could_have_come():
             t = s.copy()
             t.deck[d, [i, n - 1]] = s.deck[d, [n - 1, i]]
             each.append(analyst().luck(t, e.A_DECK + d))
-        assert abs(sum(each)) < 1e-4
+        assert abs(sum(each)) / n < 0.01  # sampled, so not to the last digit
         uneven += len(set(each)) > 1
     assert uneven > 3
 
@@ -168,3 +170,38 @@ def test_a_suggestion_names_the_flags_it_wins():
             assert bool(named) == bool(can_claim)
             winning += bool(named)
     assert winning > 3
+
+
+@pytest.mark.skipif(not JIT, reason="nothing is played on without numba")
+def test_a_card_that_wins_the_game_is_a_lucky_draw():
+    """From a real game: Traitor takes a 9 for three 9s and a third Flag in a row. The network gives
+    that play no thought, so nobody was ever seen to win with it."""
+    s = e.new_states(1)[0]
+    e.deal(s, np.arange(N_CARDS, dtype=np.int8), 0, 0)
+    s.hand[:], s.deck[:], s.side[:], s.side_n[:] = 0, -1, -1, 0
+    sides = [
+        ["blue-5 blue-4 blue-3", "green-6 green-7 yellow-8", "yellow-9 orange-9", "red-6 purple-6"],
+        ["purple-8", "yellow-7 yellow-6 yellow-10", "green-9 green-8", ""],
+    ]
+    hands = (
+        "red-2 red-3 orange-3 green-1 purple-1 blue-10",
+        "yellow-4 purple-5 red-10 yellow-3 blue-1",
+    )
+    seen = []
+    for p in range(2):
+        for f, side in enumerate(sides[p]):
+            cards = [parse(c) for c in side.split()]
+            s.side[p, f, : len(cards)] = cards
+            s.side_n[p, f] = len(cards)
+            seen += cards
+        cards = [parse(c) for c in hands[p].split()]
+        s.hand[p, cards] = 1
+        s.hand_n[p] = len(cards)
+        seen += cards
+    s.claimed[[0, 1]] = 0
+    rest = [c for c in range(N_TROOPS) if c not in seen]
+    s.deck[0, : len(rest)] = rest
+    s.deck[1, :3] = [parse(c) for c in ("mud", "scout", "traitor")]
+    s.deck_n[:] = len(rest), 3
+    s.phase, s.turn = e.DRAW, 0
+    assert analyst().luck(s, e.A_DECK + 1) > 0.15
