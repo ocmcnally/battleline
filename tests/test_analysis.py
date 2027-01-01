@@ -39,6 +39,32 @@ def test_face_up_deals_only_reorder_the_unseen_part_of_the_decks():
         assert t.tobytes() == s.tobytes()
 
 
+def test_face_up_deals_do_not_depend_on_the_real_order():
+    rng = np.random.default_rng(1)
+    for s in positions(20, seed=3):
+        t, luck = s.copy(), rng.random(N_CARDS)
+        for d in range(2):
+            free = int(s.deck_n[d]) - int(s.known_top[:, d].max())
+            t.deck[d, :free] = rng.permutation(t.deck[d, :free])
+        shuffle_decks(s, luck)
+        shuffle_decks(t, luck)
+        assert s.tobytes() == t.tobytes()
+
+
+def test_face_up_deals_are_fair():
+    """Every card is as likely as any other to be the next one drawn, and the one after it."""
+    s, deals = Game(order=list(range(N_CARDS))).state, 20_000
+    s.deck_n[0], s.known_top[:] = 6, 0
+    cards = s.deck[0, :6].copy()
+    rng = np.random.default_rng(2)
+    seen = np.zeros((2, N_CARDS))
+    for _ in range(deals):
+        shuffle_decks(s, rng.random(N_CARDS))
+        seen[0, s.deck[0, 5]] += 1
+        seen[1, s.deck[0, 4]] += 1
+    assert np.abs(seen[:, cards] / deals - 1 / 6).max() < 0.015  # over five standard errors
+
+
 def test_both_players_chances_add_up_to_one():
     for s in positions(6, seed=9):
         assert abs(analyst().chance(s, 0) + analyst().chance(s, 1) - 1) < 1e-9
