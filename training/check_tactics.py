@@ -9,7 +9,8 @@ weights do on those same decisions: where the network ranks the best move, and w
 plays it. General only searches the network's first few choices and a few more that a quick look
 finds, so a move ranked low can be missed.
 
-The long search uses one set of weights (``--judge``), so it is a good guide and not the truth.
+The long search uses one set of weights (``--judge``) and shares their mistakes, so it flatters
+General with those same weights. To compare two sets fairly, repeat both steps with each as judge.
 """
 
 from __future__ import annotations
