@@ -18,7 +18,7 @@ import numpy as np
 
 from .. import engine as e
 from .._jit import njit
-from ..cards import N_CARDS
+from ..cards import N_CARDS, N_TROOPS
 from ..game import describe_action
 from . import endgame, explain
 from . import features as ft
@@ -50,10 +50,19 @@ PREFERENCE, UNITS = 0.005, 3.0
 
 @njit(cache=True)
 def shuffle_decks(s, luck):
-    """Reorder, in place, the part of each deck that neither player has seen."""
+    """Reorder, in place, the part of each deck that neither player has seen.
+
+    The cards are put in order first, so that the result depends on ``luck`` (one number in [0, 1)
+    per card) and on which cards are left, and never on the real order.
+    """
     for d in range(2):
-        for i in range(s.deck_n[d] - max(s.known_top[0, d], s.known_top[1, d]) - 1, 0, -1):
-            j = int(luck[s.deck[d, i]] * (i + 1))
+        first = 0 if d == 0 else N_TROOPS
+        n = s.deck_n[d] - max(s.known_top[0, d], s.known_top[1, d])
+        if n < 2:
+            continue
+        s.deck[d, :n] = np.sort(s.deck[d, :n])
+        for i in range(n - 1, 0, -1):
+            j = int(luck[first + i] * (i + 1))
             a, b = s.deck[d, i], s.deck[d, j]
             s.deck[d, i], s.deck[d, j] = b, a
 
