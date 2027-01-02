@@ -97,7 +97,7 @@ def pick(score, offset, row):
 def collect(env, searcher, critic, args, replay, held_out, rng):
     """Play ``args.steps`` decisions in every game. Also returns which were played quickly."""
     data = [[] for _ in range(6)]
-    fast = []
+    fast, forced = [], []
     encoder = Encoder(env.n)
     reserved = int(env.n * HELD_OUT)
     for _ in range(args.steps):
@@ -119,6 +119,10 @@ def collect(env, searcher, critic, args, replay, held_out, rng):
             for store, part in ((held_out, chosen < reserved), (replay, chosen >= reserved)):
                 if part.any():
                     store.add(roots[part], np.exp(target[part[b.row]]), b.count[part])
+        must_draw, at = env.early_draws()
+        choice[must_draw] = at
+        quick[must_draw] = False
+        forced.append(np.isin(np.arange(env.n), must_draw))
         reward, done = env.step(choice)
         batch.states = None
         for store, item in zip(data, (batch, choice, logp, value, reward, done), strict=True):
@@ -127,7 +131,7 @@ def collect(env, searcher, critic, args, replay, held_out, rng):
     tail = env.encode()
     with torch.no_grad():
         last = critic(torch.from_numpy(tail.globals), torch.from_numpy(tail.flags)).numpy()
-    roll = Rollout(*data, last, tail.turn, args.lam, args.device)
+    roll = Rollout(*data, last, tail.turn, args.lam, args.device, forced)
     return roll, torch.from_numpy(np.concatenate(fast)).to(args.device)
 
 
@@ -192,6 +196,7 @@ def parse():
     add("--screened", type=int, default=4, help="extra candidates found by a quick look at all")
     add("--tactics", type=int, default=2, help="extra candidates that play a Tactics card")
     add("--early", type=float, default=0.3, help="share of games that start with Tactics in hand")
+    add("--eager", type=float, default=0.25, help="share of games with forced early Tactics draws")
     add("--wild", type=int, default=1, help="extra candidates picked at random")
     add("--limit", type=float, default=6, help="most the policy's preference counts, in logits")
     add("--worlds", type=int, default=8)
@@ -256,7 +261,7 @@ def main():
     searcher = Searcher(play["actor"], play["critic"], settings, args.seed)
     replay, held_out = Replay(args.replay), Replay(8192)
     encoder = Encoder(max(args.imitate, 2048))
-    env = VectorEnv(args.games, args.seed, args.early)
+    env = VectorEnv(args.games, args.seed, args.early, args.eager)
     log = (args.out / "log.jsonl").open("a")
 
     def note(row):

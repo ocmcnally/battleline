@@ -28,8 +28,11 @@ class Rollout:
     """A window of experience, flattened to (steps * games) rows."""
 
     def __init__(
-        self, batches, choices, logps, values, rewards, dones, last_value, last_turn, lam, device
-    ):
+        self, batches, choices, logps, values, rewards, dones, last_value, last_turn, lam, device,
+        forced=None,
+    ):  # fmt: skip
+        """``forced[t][i]`` marks actions nobody chose. What follows one says nothing about the
+        decisions before it, so those are judged by the value of the position it was made in."""
         steps, n = len(batches), len(choices[0])
         turn = np.stack([b.turn for b in batches] + [last_turn])
         value = np.stack([*values, last_value])
@@ -40,6 +43,8 @@ class Rollout:
             sign = np.where(turn[t + 1] == turn[t], 1.0, -1.0) * (1.0 - dones[t])
             delta = rewards[t] + sign * value[t + 1] - value[t]
             running = delta + lam * sign * running
+            if forced is not None:
+                running = np.where(forced[t], 0.0, running).astype(np.float32)
             adv[t] = running
 
         def load(array):

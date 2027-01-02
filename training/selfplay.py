@@ -11,6 +11,8 @@ from battleline.ai.search import outcome
 from battleline.cards import N_CARDS, N_TROOPS, NO_CARD
 
 ADVANCED_SHARE = 0.25  # share of games using the Advanced Rule
+# In eager games, the chance that a player with no Tactics card draws one, in their first turns.
+EAGER_TURNS, EAGER_CHANCE = 12, 0.15
 
 
 @njit(cache=True)
@@ -159,11 +161,14 @@ class Encoder:
 class VectorEnv:
     """``early`` is the share of games in which players already hold Tactics cards at the start.
 
-    Good players rarely draw them, so ordinary games teach little about using them.
+    Good players rarely draw them, so ordinary games teach little about using them. ``eager`` is
+    the share in which players are also made to draw one early: see ``early_draws``.
     """
 
-    def __init__(self, n: int, seed: int = 0, early: float = 0.0):
-        self.n, self.early = n, early
+    def __init__(self, n: int, seed: int = 0, early: float = 0.0, eager: float = 0.0):
+        self.n, self.early, self.eager = n, early, eager
+        self._rng = np.random.default_rng(seed)
+        self._is_eager = self._rng.random(n) < eager
         self.states = e.new_states(n)
         self._encoder = Encoder(n)
         _seed(seed, 1024)
@@ -172,9 +177,24 @@ class VectorEnv:
     def encode(self) -> Batch:
         return self._encoder.encode(self.states)
 
+    def early_draws(self) -> tuple[np.ndarray, np.ndarray]:
+        """Games where the player must now draw a Tactics card, and the place of that action.
+
+        If nobody draws them early, nobody learns to play them early, and then drawing them early
+        does not pay. Call it after ``encode``.
+        """
+        s = self.states
+        mover = np.arange(self.n), s.turn
+        due = self._is_eager & (s.phase == e.DRAW) & (s.ply < 2 * EAGER_TURNS)
+        due &= (s.hand_n[mover] < e.HAND_SIZE) & (s.deck_n[:, 1] > 0)
+        due &= ~s.hand[mover][:, N_TROOPS:].any(1)
+        games = np.flatnonzero(due & (self._rng.random(self.n) < EAGER_CHANCE))
+        return games, (self._encoder._ids[games] == e.A_DECK + 1).argmax(1)
+
     def step(self, choice: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Play the ``choice``-th listed action in each game. Rewards are for the mover."""
         actions = self._encoder._ids[np.arange(self.n), choice]
         rewards, dones = np.empty(self.n, np.float32), np.empty(self.n, np.int8)
         _step(self.states, actions, rewards, dones, self.early)
+        self._is_eager = np.where(dones, self._rng.random(self.n) < self.eager, self._is_eager)
         return rewards, dones

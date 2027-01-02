@@ -1,5 +1,7 @@
 """The batched search used in training. Skipped where PyTorch or numba is missing."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -16,6 +18,7 @@ from training.evaluate import match  # noqa: E402
 from training.model import Actor, Critic  # noqa: E402
 from training.search import Searcher, Settings  # noqa: E402
 from training.selfplay import Encoder, VectorEnv  # noqa: E402
+from training.train import Rollout  # noqa: E402
 
 
 def stack(records):
@@ -153,3 +156,37 @@ def test_deals_with_early_tactics_are_whole():
         assert np.all(decks[0] < N_TROOPS) and np.all(decks[1] >= N_TROOPS)
         assert all(np.all(s.deck[d, s.deck_n[d] :] == NO_CARD) for d in range(2))
     assert VectorEnv(300, 1).states.hand[:, :, N_TROOPS:].sum() == 0
+
+
+def test_eager_games_draw_tactics_early_and_others_are_left_alone():
+    def first_draws(eager):
+        env = VectorEnv(200, 3, eager=eager)
+        drew = np.zeros(200, bool)
+        for _ in range(30):  # ten turns or so, always taking a Troop card when free to choose
+            env.encode()
+            choice = np.zeros(200, np.int64)
+            games, at = env.early_draws()
+            assert np.all(env.states.phase[games] == e.DRAW)
+            assert np.all(env._encoder._ids[games, at] == e.A_DECK + 1)
+            choice[games] = at
+            drew[games] = True
+            env.step(choice)
+        return drew.mean()
+
+    assert first_draws(0.0) == 0
+    assert 0.3 < first_draws(0.5) < 0.55
+    assert first_draws(1.0) > 0.8
+
+
+def test_a_forced_action_is_not_credited_to_earlier_decisions():
+    b = [SimpleNamespace(turn=np.zeros(1, int), globals=np.zeros((2, 1, 1)), flags=np.zeros((2, 1)),
+                         act=np.zeros((1, 1)), act_flag=np.zeros(1), act_card=np.zeros(1),
+                         count=np.ones(1, int)) for _ in range(3)]  # fmt: skip
+    value = [np.array([v], np.float32) for v in (0.1, 0.2, 0.3)]
+    reward = [np.array([r], np.float32) for r in (0, 0, 1)]
+    done = [np.array([d]) for d in (0, 0, 1)]
+    forced = [np.array([f]) for f in (False, True, False)]
+    roll = Rollout(b, [np.zeros(1, int)] * 3, [torch.zeros(1)] * 3, value, reward, done,
+                   np.zeros(1, np.float32), np.zeros(1, int), 1.0, "cpu", forced)  # fmt: skip
+    assert np.allclose(roll.target.numpy(), [0.2, 0.2, 1.0])
+    assert np.allclose(roll.adv.numpy(), [0.1, 0.0, 0.7])
